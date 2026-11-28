@@ -59,6 +59,11 @@ static void raise_cb(lv_event_t *e)
     power_set_raise(lv_obj_has_state(lv_event_get_target_obj(e), LV_STATE_CHECKED));
 }
 
+static void aod_cb(lv_event_t *e)
+{
+    power_set_aod(lv_obj_has_state(lv_event_get_target_obj(e), LV_STATE_CHECKED));
+}
+
 static void add_dropdown(const char *title, const char *options, const int *opts, int current)
 {
     lv_obj_t *h = lv_label_create(body);
@@ -111,6 +116,18 @@ void display_open(lv_obj_t *launcher)
     lv_obj_align(sw, LV_ALIGN_RIGHT_MID, 0, 0);
     if (power_raise_enabled()) lv_obj_add_state(sw, LV_STATE_CHECKED);
     lv_obj_add_event_cb(sw, raise_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    lv_obj_t *row2 = lv_obj_create(body);                      // Always-On Display: вместо выключения экрана показывать время
+    lv_obj_remove_style_all(row2);
+    lv_obj_set_size(row2, lv_pct(100), 44);
+    lv_obj_t *al = lv_label_create(row2);
+    lv_label_set_text(al, "Время на спящем экране");
+    lv_obj_set_style_text_color(al, lv_color_white(), 0);
+    lv_obj_align(al, LV_ALIGN_LEFT_MID, 0, 0);
+    lv_obj_t *asw = lv_switch_create(row2);
+    lv_obj_align(asw, LV_ALIGN_RIGHT_MID, 0, 0);
+    if (power_aod_enabled()) lv_obj_add_state(asw, LV_STATE_CHECKED);
+    lv_obj_add_event_cb(asw, aod_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     lv_screen_load_anim(scr, LV_SCREEN_LOAD_ANIM_MOVE_LEFT, 200, 0, false);   // лаунчер не удаляем
 }

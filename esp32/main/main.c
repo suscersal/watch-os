@@ -101,7 +101,9 @@ void app_main(void)
     init_nvs();
     bool fs_ok = mount_storage();
     if (fs_ok) settings_init("/flash/data");   // сохранённая сеть нужна Wi-Fi уже при запуске (лаунчер прочитает файл ещё раз)
+#if !CONFIG_WATCH_DISPLAY_FIRST
     wifi_start();                       // подключение идёт в фоне, экран ждать не должен
+#endif
 
     // BSP по умолчанию даёт задаче LVGL ~6 КБ стека. Сетевые запросы по HTTPS и разбор JSON
     // выполняются прямо в ней, поэтому стек увеличен (CONFIG_WATCH_LVGL_STACK).
@@ -115,6 +117,9 @@ void app_main(void)
         },
     };
     cfg.lvgl_port_cfg.task_stack = CONFIG_WATCH_LVGL_STACK;
+#if !CONFIG_WATCH_LCD_FULL_BUFFER
+    cfg.buffer_size = BSP_LCD_H_RES * CONFIG_WATCH_LCD_BUF_LINES;   // размер буфера из menuconfig (по умолчанию 20 строк)
+#endif
 #if CONFIG_WATCH_LCD_FULL_BUFFER
     // Два буфера на весь экран в PSRAM (DMA). Режим LVGL остаётся частичным: прокрутка (весь экран) рисуется
     // за один проход и уходит одной передачей, без полос; мелкие обновления рисуют только свою область.
@@ -129,6 +134,10 @@ void app_main(void)
         ESP_LOGE(TAG, "display init failed");
         return;
     }
+    ESP_LOGW(TAG, "heap internal after display: free %u, largest %u", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+#if CONFIG_WATCH_DISPLAY_FIRST
+    wifi_start();                       // экран уже занял свой буфер: Wi-Fi берёт то, что осталось
+#endif
     if (bsp_display_lock(0)) { perf_esp_start(disp); pm_esp_attach_display(disp); bsp_display_unlock(); }   // замер отрисовки, если включено CONFIG_WATCH_PERF_LOG
     // После инициализации BSP яркость равна 0: без явной установки экран остаётся чёрным.
     // Яркостью дальше управляет watch/power (затемнение и выключение при бездействии, меню Display).
