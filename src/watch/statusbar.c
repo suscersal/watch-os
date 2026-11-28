@@ -1,4 +1,5 @@
 #include "statusbar.h"
+#include "alarm_app.h"
 #include "clock.h"
 #include "haptic.h"
 #include "lock_screen.h"
@@ -17,7 +18,7 @@
 #define ORANGE     0xFF8800
 
 static struct {
-    lv_obj_t   *time, *chip, *chip_txt, *wifi, *batt;
+    lv_obj_t   *time, *chip, *chip_txt, *alarm, *wifi, *batt;
     lv_timer_t *timer;
     // меню таймера
     lv_obj_t   *scrim, *p_state, *p_time, *p_main_lbl, *p_bar, *p_el, *p_tot;
@@ -191,6 +192,9 @@ static void refresh_bar(void)
         lv_obj_remove_flag(B.time, LV_OBJ_FLAG_HIDDEN);
     }
 
+    if (alarm_any_active()) lv_obj_remove_flag(B.alarm, LV_OBJ_FLAG_HIDDEN);   // значок будильника, пока включён хотя бы один
+    else                    lv_obj_add_flag(B.alarm, LV_OBJ_FLAG_HIDDEN);
+
     char ip[40];
     lv_obj_set_style_text_color(B.wifi, plat_local_ip(ip, sizeof ip) ? lv_color_white() : lv_color_hex(0x4B5563), 0);
 
@@ -248,6 +252,8 @@ void statusbar_init(void)
     lv_obj_set_flex_align(right, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(right, 10, 0);
     lv_obj_align(right, LV_ALIGN_TOP_RIGHT, -SIDE, BAR_Y - 2);
+    B.alarm = label_at(right, LV_SYMBOL_BELL, WATCH_FONT_SMALL, ORANGE, LV_ALIGN_DEFAULT, 0, 0);
+    lv_obj_add_flag(B.alarm, LV_OBJ_FLAG_HIDDEN);
     B.wifi = label_at(right, LV_SYMBOL_WIFI, WATCH_FONT_SMALL, 0xFFFFFF, LV_ALIGN_DEFAULT, 0, 0);
     B.batt = label_at(right, "", WATCH_FONT_SMALL, 0xFFFFFF, LV_ALIGN_DEFAULT, 0, 0);
 

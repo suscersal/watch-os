@@ -225,6 +225,13 @@ void alarm_init(const char *data_root)
     if (!g_chk) g_chk = lv_timer_create(check_cb, 1000, NULL);
 }
 
+bool alarm_any_active(void)
+{
+    if (g_snooze_key) return true;
+    for (int i = 0; i < NA; i++) if (A[i].on) return true;
+    return false;
+}
+
 // ---------- список ----------
 static lv_obj_t *g_launcher, *scr, *list_body;
 static void editor_open(int idx);

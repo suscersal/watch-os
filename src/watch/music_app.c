@@ -36,6 +36,8 @@ static char    g_sd_dir[96];                    // <корень карты>/mus
 static track_t tr[MAX_TRACKS];
 static int     ntr, cur = -1;
 static bool    shuffle, demo_queue;
+enum { REP_OFF, REP_ALL, REP_ONE };       // повтор: выкл (после последнего трека стоп) / весь список / один трек
+static int     repeat_mode = REP_OFF;
 
 static lv_obj_t *g_launcher;
 static lv_obj_t *scr_player, *scr_volume, *scr_queue;
@@ -131,6 +133,15 @@ static void next_track(void)
     if (shuffle && ntr > 1) { do n = rand() % ntr; while (n == cur); }
     if (n >= ntr) n = 0;
     play_track(n);
+}
+
+// Трек доиграл сам: учитываем режим повтора (кнопка "Следующий" по-прежнему листает по кругу)
+static void track_ended(void)
+{
+    if (ntr == 0) return;
+    if (repeat_mode == REP_ONE) { play_track(cur >= 0 ? cur : 0); return; }
+    if (repeat_mode == REP_OFF && !shuffle && cur >= ntr - 1) return;   // конец списка: остановились, play начнёт трек заново
+    next_track();
 }
 
 static void prev_track(void)
@@ -381,13 +392,13 @@ static void open_queue_cb(lv_event_t *e)
 }
 
 // ---------- плеер ----------
-static lv_obj_t *p_title, *p_sub, *p_bar, *p_left, *p_right, *p_play_lbl, *p_shuffle_btn;
+static lv_obj_t *p_title, *p_sub, *p_bar, *p_left, *p_right, *p_play_lbl, *p_shuffle_btn, *p_repeat_btn;
 static lv_timer_t *p_timer;
 
 static void player_refresh(void)
 {
     if (!scr_player) return;
-    if (audio_finished()) next_track();
+    if (audio_finished()) track_ended();
     const track_t *t = cur >= 0 ? &tr[cur] : NULL;
     cover_show(cur);
     if (t) {
@@ -407,6 +418,14 @@ static void player_refresh(void)
     lv_obj_set_style_bg_color(p_shuffle_btn, lv_color_hex(shuffle ? 0xFF4D6D : WS_FILL), 0);
     lv_obj_t *sl = lv_obj_get_child(p_shuffle_btn, 0);
     if (sl) lv_obj_set_style_text_color(sl, lv_color_hex(shuffle ? 0x000000 : 0xFFFFFF), 0);
+
+    bool rep = repeat_mode != REP_OFF;
+    lv_obj_set_style_bg_color(p_repeat_btn, lv_color_hex(rep ? 0xFF4D6D : WS_FILL), 0);
+    lv_obj_t *rl = lv_obj_get_child(p_repeat_btn, 0);
+    if (rl) {
+        lv_label_set_text(rl, repeat_mode == REP_ONE ? LV_SYMBOL_LOOP "1" : LV_SYMBOL_LOOP);
+        lv_obj_set_style_text_color(rl, lv_color_hex(rep ? 0x000000 : 0xFFFFFF), 0);
+    }
 }
 
 static void timer_cb(lv_timer_t *t) { LV_UNUSED(t); player_refresh(); }
@@ -422,6 +441,7 @@ static void play_pause_cb(lv_event_t *e)
 static void prev_cb(lv_event_t *e) { LV_UNUSED(e); prev_track(); player_refresh(); }
 static void next_cb(lv_event_t *e) { LV_UNUSED(e); next_track(); player_refresh(); }
 static void shuffle_cb(lv_event_t *e) { LV_UNUSED(e); shuffle = !shuffle; player_refresh(); }
+static void repeat_cb(lv_event_t *e) { LV_UNUSED(e); repeat_mode = (repeat_mode + 1) % 3; player_refresh(); }   // выкл -> список -> один трек
 
 static void bar_cb(lv_event_t *e)      // касание полосы - перемотка
 {
@@ -488,8 +508,10 @@ void music_open(lv_obj_t *launcher)
 
     p_shuffle_btn = ws_round_button(body, 56, LV_SYMBOL_SHUFFLE, WS_FILL, 0xFFFFFF, WATCH_FONT_BODY, shuffle_cb, NULL);
     lv_obj_set_pos(p_shuffle_btn, 65, 362);
+    p_repeat_btn = ws_round_button(body, 56, LV_SYMBOL_LOOP, WS_FILL, 0xFFFFFF, WATCH_FONT_BODY, repeat_cb, NULL);
+    lv_obj_set_pos(p_repeat_btn, 140, 362);
     lv_obj_t *vb = ws_round_button(body, 56, LV_SYMBOL_VOLUME_MAX, WS_FILL, 0xFFFFFF, WATCH_FONT_BODY, open_volume_cb, NULL);
-    lv_obj_set_pos(vb, 177, 362);
+    lv_obj_set_pos(vb, 214, 362);
     lv_obj_t *qb = ws_round_button(body, 56, LV_SYMBOL_LIST, WS_FILL, 0xFFFFFF, WATCH_FONT_BODY, open_queue_cb, NULL);
     lv_obj_set_pos(qb, 289, 362);
 
