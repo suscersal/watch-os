@@ -11,7 +11,7 @@
 - `name` - до 47 байт (русская буква = 2 байта); более длинное обрезается по границе символа.
 - `icon` - один из ключей: `calc list edit bell gps settings mail audio image call plus ok home file folder video wifi battery charge refresh play trash download`.
 - `color` - цвет плитки `#RRGGBB`.
-- `permissions` - `net` (запросы в интернет и к ИИ), `storage` (постоянное хранилище). Без разрешения вызов не выполняется.
+- `permissions` - `net` (запросы в интернет и к ИИ), `storage` (постоянное хранилище), `mic` (запись голоса для `ai.listen`). Без разрешения вызов не выполняется.
 
 ## app.json
 
@@ -68,6 +68,7 @@
 | `toast` | `text` | | всплывающее сообщение |
 | `confirm` | `title`, `text`, `on_yes` | | окно подтверждения от ядра; `on_yes` - действия при «Да» |
 | `ai.ask` | `q`, `out` | `net` | короткий ответ ИИ в переменную `out` (через сервер на телефоне, см. `ai.c`) |
+| `ai.listen` | `out` (по умолчанию `q`), `on_done` | `net`, `mic` | окно записи голоса, расшифровка на телефоне; текст попадает в переменную `out`, затем выполняется `on_done` (например `ai.ask`). Отмена или ошибка: `on_done` не выполняется |
 | `ai.ask_table` | `q`, `out` | `net` | ответ в виде таблицы с именем `out` (через сервер на телефоне, см. `ai.c`) |
 | `store.set` | `key`, `value` | `storage` | сохранить (до 255 байт; до 32 ключей на приложение) |
 | `store.get` | `key`, `out`, `default` | `storage` | прочитать в переменную `out` (по умолчанию `key`); нет ключа - значение `default` |

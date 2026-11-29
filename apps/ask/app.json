@@ -11,6 +11,23 @@
         },
         {
           "type": "button",
+          "text": "Голос",
+          "on_click": [
+            {
+              "do": "ai.listen",
+              "out": "q",
+              "on_done": [
+                {
+                  "do": "ai.ask",
+                  "q": "@q",
+                  "out": "answer"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "button",
           "text": "Спросить",
           "on_click": [
             {

@@ -1,5 +1,6 @@
 #include "syscalls.h"
 #include "ai.h"
+#include "voice_ui.h"
 #include "storage.h"
 #include "sys_ui.h"
 #include "tables.h"
@@ -82,6 +83,34 @@ static void sc_ai_ask(app_run_t *r, const cJSON *a)
     vars_set(vars_valid_name(out) ? out : "result", res);
 }
 
+// Голос: окно записи -> расшифровка на телефоне (POST /stt) -> текст в переменную out (по умолчанию q) -> on_done.
+// Само ai.listen ничего не спрашивает у ИИ: если нужен ответ, добавьте в on_done вызов ai.ask.
+static struct { app_run_t *r; const cJSON *done; char out[VAR_NAME]; } pend_listen;
+
+static void listen_done(bool ok, const char *text, void *ud)
+{
+    LV_UNUSED(ud);
+    app_run_t *r = pend_listen.r;
+    pend_listen.r = NULL;
+    if (!r || r != app_runtime_current()) return;       // приложение закрыли, пока шла запись
+    if (!ok) {
+        if (text && text[0]) sys_toast(text);           // отмена - текст пустой, тост не нужен
+        return;
+    }
+    vars_set(pend_listen.out, text);
+    if (cJSON_IsArray(pend_listen.done)) sys_run_actions(r, pend_listen.done);
+    else app_refresh_bindings(r);
+}
+
+static void sc_ai_listen(app_run_t *r, const cJSON *a)
+{
+    const char *out = jstr(a, "out");
+    pend_listen.r = r;
+    pend_listen.done = cJSON_GetObjectItemCaseSensitive(a, "on_done");
+    snprintf(pend_listen.out, sizeof pend_listen.out, "%s", vars_valid_name(out) ? out : "q");
+    voice_listen(listen_done, NULL);
+}
+
 // Таблица от ИИ (phone: режим "table", docs/ai-bridge.md). Вызов блокирующий. Таблица кладётся под именем out;
 // при ошибке в ней одна строка с текстом ошибки, чтобы экран с виджетом table не был пустым.
 static void sc_ai_ask_table(app_run_t *r, const cJSON *a)
@@ -159,6 +188,7 @@ static const sys_entry_t table[] = {
     {"back",   0,        true,  sc_back},
     {"ai.ask",       PERM_NET,     false, sc_ai_ask},
     {"ai.ask_table", PERM_NET,     false, sc_ai_ask_table},
+    {"ai.listen",    PERM_NET | PERM_MIC, false, sc_ai_listen},
     {"store.get",    PERM_STORAGE, false, sc_store_get},
     {"store.set",    PERM_STORAGE, false, sc_store_set},
     {"store.remove", PERM_STORAGE, false, sc_store_remove},

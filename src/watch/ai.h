@@ -14,6 +14,11 @@ bool ai_ask(const char *question, char *out, size_t outn, char *err, size_t errn
 // Модель на телефоне должна уметь картинки (по умолчанию openai/gpt-4o-mini умеет). Ответ - простой текст.
 bool ai_ask_image(const char *question, const uint8_t *jpeg, size_t n, char *out, size_t outn, char *err, size_t errn);
 
+// Голос -> текст: WAV (16 кГц, 16 бит, моно, как пишет audio_rec_*) уходит телефону на POST /stt, ответ - расшифровка.
+// Ограничение по длине записи: AI_STT_MAX_MS. Блокирующий вызов, ждёт до ~60 с.
+#define AI_STT_MAX_MS 20000
+bool ai_transcribe(const char *wav_path, char *out, size_t outn, char *err, size_t errn);
+
 // Таблица от ИИ: телефон отвечает JSON {"rows": [[...], ...]} (первая строка - заголовок), ядро кладёт её в таблицу
 // с именем name (tables.h). Показывается виджетом "table" с "src": "<name>".
 bool ai_ask_table(const char *question, const char *name, char *err, size_t errn);

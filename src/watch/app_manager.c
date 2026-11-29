@@ -80,6 +80,7 @@ static uint32_t parse_perms(const cJSON *arr)
         if (!cJSON_IsString(it)) continue;
         if (strcmp(it->valuestring, "net") == 0)          p |= PERM_NET;
         else if (strcmp(it->valuestring, "storage") == 0) p |= PERM_STORAGE;
+        else if (strcmp(it->valuestring, "mic") == 0)     p |= PERM_MIC;
         // неизвестные разрешения игнорируются
     }
     return p;

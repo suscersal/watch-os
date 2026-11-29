@@ -10,6 +10,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -71,6 +72,8 @@ class AiService : Service() {
             "In PLOT lines xmin and xmax must be plain decimal numbers like -6.28; 6.28, never pi or expressions. " +
             "For other charts or tables give the data as up to 8 lines 'label: value' " +
             "(numbers only after the colon) and then one short sentence."
+        /** Провайдеры с POST {base}/audio/transcriptions (Whisper) и модель для них. У остальных расшифровки голоса нет. */
+        val STT_MODELS = mapOf("groq" to "whisper-large-v3-turbo", "openai" to "whisper-1")
         const val IMAGE_SYSTEM = "You see a photo on a tiny smartwatch screen. Answer the user's question about it " +
             "in the language of the question. Be brief: at most 400 characters, plain text, no markdown."
         const val TABLE_SYSTEM = "You fill a table for a smartwatch screen. Reply with ONLY JSON, no markdown, no code fences: " +
@@ -146,6 +149,14 @@ class AiService : Service() {
                 when {
                     req == null -> reply(out, 400, "Bad request")
                     req.first.startsWith("GET /ping") -> reply(out, 200, "ok")
+                    req.first.startsWith("POST /stt") -> {
+                        val wav = try { Base64.decode(JSONObject(String(req.second, Charsets.UTF_8)).optString("audio"), Base64.DEFAULT) } catch (_: Exception) { null }
+                        if (wav == null || wav.size <= 44) { reply(out, 400, "No audio"); return }
+                        info = "${now()} listening: ${wav.size / 1024} KB"
+                        val text = MathFormat.limitBytes(transcribe(wav).trim(), MAX_ANSWER_BYTES)
+                        info = "${now()} heard: ${text.take(40)}"
+                        reply(out, 200, text)
+                    }
                     !req.first.startsWith("POST /ask") -> reply(out, 404, "Not found")
                     else -> {
                         val j = try { JSONObject(String(req.second, Charsets.UTF_8)) } catch (_: Exception) { null }
@@ -226,6 +237,51 @@ class AiService : Service() {
                 if (!e.retry || attempt >= 3 || System.currentTimeMillis() - t0 > 35000) throw e
                 attempt++
                 Thread.sleep(700)
+            }
+        }
+    }
+
+    /** Голос -> текст. Берёт выбранного провайдера, если он умеет Whisper и для него есть ключ, иначе любого другого с ключом (Groq бесплатный). */
+    private fun transcribe(wav: ByteArray): String {
+        val prefs = getSharedPreferences("ai", MODE_PRIVATE)
+        migrate(prefs)
+        fun key(id: String) = prefs.getString("key_$id", "")?.trim().orEmpty()
+        val selected = provider(prefs.getString("provider", null)).id
+        val id = (listOf(selected) + STT_MODELS.keys).firstOrNull { it in STT_MODELS && key(it).isNotEmpty() }
+            ?: throw ApiError(503, "Voice needs a Groq or OpenAI key in Watch AI app")
+        val prov = provider(id)
+        val boundary = "----watchos" + System.currentTimeMillis()
+        val body = ByteArrayOutputStream()
+        fun field(name: String, value: String) = body.write(
+            "--$boundary\r\nContent-Disposition: form-data; name=\"$name\"\r\n\r\n$value\r\n".toByteArray())
+        field("model", STT_MODELS.getValue(id))
+        field("response_format", "json")
+        body.write("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"voice.wav\"\r\nContent-Type: audio/wav\r\n\r\n".toByteArray())
+        body.write(wav)
+        body.write("\r\n--$boundary--\r\n".toByteArray())
+
+        synchronized(apiLock) {
+            val c = URL(prov.base + "/audio/transcriptions").openConnection() as HttpURLConnection
+            try {
+                c.requestMethod = "POST"
+                c.connectTimeout = 10000
+                c.readTimeout = 45000
+                c.doOutput = true
+                c.setRequestProperty("Authorization", "Bearer ${key(id)}")
+                c.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+                c.outputStream.use { it.write(body.toByteArray()) }
+                val code = c.responseCode
+                val text = (if (code in 200..299) c.inputStream else c.errorStream)
+                    ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                if (code !in 200..299) {
+                    val msg = try { JSONObject(text).getJSONObject("error").getString("message") } catch (_: Exception) { text.take(80) }
+                    throw ApiError(502, if (code == 429) "Rate limit (${prov.name}). Wait a bit" else "${prov.name} $code: ${msg.take(70)}")
+                }
+                val heard = JSONObject(text).optString("text").trim()
+                if (heard.isEmpty()) throw ApiError(422, "Nothing recognized")
+                return heard
+            } finally {
+                c.disconnect()
             }
         }
     }

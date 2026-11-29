@@ -8,6 +8,7 @@
 #define APPS_MAX      32
 #define PERM_NET      (1u << 0)
 #define PERM_STORAGE  (1u << 1)
+#define PERM_MIC      (1u << 2)   // ai.listen: запись с микрофона (звук уходит только на телефон для расшифровки)
 
 typedef struct {
     char     id[32];      // имя папки

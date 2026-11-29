@@ -1,5 +1,6 @@
 #include "ai.h"
 #include "b64.h"
+#include "fs.h"
 #include "net.h"
 #include "tables.h"
 #include "cJSON.h"
@@ -31,12 +32,12 @@ static void copy_trim(char *out, size_t outn, const char *s, bool keep_nl)
 }
 
 // Отправляет готовое тело JSON телефону. Ответ 200 -> malloc-текст, иначе NULL и причина в err.
-static char *phone_post(const char *body, size_t max_answer, int timeout_s, char *err, size_t errn)
+static char *phone_post(const char *path, const char *body, size_t max_answer, int timeout_s, char *err, size_t errn)
 {
     char host[40];
     if (!net_phone_host(host, sizeof host)) { snprintf(err, errn, "No Wi-Fi connection"); return NULL; }
     char url[96];
-    snprintf(url, sizeof url, "http://%s:%d/ask", host, AI_PORT);
+    snprintf(url, sizeof url, "http://%s:%d%s", host, AI_PORT, path);
 
     int status = 0;
     char *ans = net_post_json(url, body, max_answer, timeout_s, &status, err, errn);
@@ -66,7 +67,7 @@ bool ai_ask(const char *question, char *out, size_t outn, char *err, size_t errn
     cJSON_Delete(j);
     if (!body) { snprintf(err, errn, "Out of memory"); return false; }
 
-    char *ans = phone_post(body, AI_ANSWER_MAX, AI_TIMEOUT_S, err, errn);
+    char *ans = phone_post("/ask", body, AI_ANSWER_MAX, AI_TIMEOUT_S, err, errn);
     cJSON_free(body);
     if (!ans) return false;
     copy_trim(out, outn, ans, true);   // переводы строк сохраняем: шаги решения, списки
@@ -94,11 +95,35 @@ bool ai_ask_image(const char *question, const uint8_t *jpeg, size_t n, char *out
     o += b64_encode(jpeg, n, body + o);
     memcpy(body + o, "\"}", 3);
 
-    char *ans = phone_post(body, AI_ANSWER_MAX, AI_TIMEOUT_S, err, errn);
+    char *ans = phone_post("/ask", body, AI_ANSWER_MAX, AI_TIMEOUT_S, err, errn);
     free(body);
     if (!ans) return false;
     copy_trim(out, outn, ans, true);
     free(ans);
+    return true;
+}
+
+bool ai_transcribe(const char *wav_path, char *out, size_t outn, char *err, size_t errn)
+{
+    if (outn) out[0] = '\0';
+    size_t n = 0;
+    char *wav = fs_read_file_n(wav_path, 44 + (size_t)AI_STT_MAX_MS * 32 + 4096, &n);   // 16 кГц * 2 байта = 32 байта на мс
+    if (!wav || n <= 44) { free(wav); snprintf(err, errn, "No recording"); return false; }
+
+    size_t bl = B64_LEN(n);
+    char *body = malloc(bl + 16);
+    if (!body) { free(wav); snprintf(err, errn, "Out of memory"); return false; }
+    size_t o = (size_t)sprintf(body, "{\"audio\":\"");
+    o += b64_encode((const uint8_t *)wav, n, body + o);
+    free(wav);
+    memcpy(body + o, "\"}", 3);
+
+    char *ans = phone_post("/stt", body, AI_ANSWER_MAX, AI_TIMEOUT_S, err, errn);
+    free(body);
+    if (!ans) return false;
+    copy_trim(out, outn, ans, false);
+    free(ans);
+    if (!out[0]) { snprintf(err, errn, "Nothing recognized"); return false; }
     return true;
 }
 
@@ -113,7 +138,7 @@ bool ai_ask_table(const char *question, const char *name, char *err, size_t errn
     cJSON_Delete(j);
     if (!body) { snprintf(err, errn, "Out of memory"); return false; }
 
-    char *ans = phone_post(body, AI_ANSWER_MAX, AI_TIMEOUT_S, err, errn);
+    char *ans = phone_post("/ask", body, AI_ANSWER_MAX, AI_TIMEOUT_S, err, errn);
     cJSON_free(body);
     if (!ans) return false;
     bool ok = tables_set_json(name, ans);
