@@ -131,3 +131,12 @@ target_include_directories(watch_pairing_rx_test PRIVATE ${PROJECT_SOURCE_DIR} $
 target_link_libraries(watch_pairing_rx_test ${CJSON_LIB} m)
 file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/pairing_rx_test_run)
 add_custom_target(pairing_rx_test COMMAND $<TARGET_FILE:watch_pairing_rx_test> DEPENDS watch_pairing_rx_test WORKING_DIRECTORY ${CMAKE_BINARY_DIR}/pairing_rx_test_run VERBATIM)
+
+# Вход в сеть с captive portal (portal.c): разбор форм, куки, редиректы, весь сценарий против поддельного портала
+# tests/portal_mock.py. Без LVGL, с AddressSanitizer/UBSan:
+#   cmake --build build --target portal_test
+add_executable(watch_portal_test EXCLUDE_FROM_ALL tests/portal_test.c src/watch/portal.c src/watch/net_curl.c)
+target_compile_options(watch_portal_test PRIVATE -g -Wall -Wextra -fsanitize=address,undefined)
+target_link_options(watch_portal_test PRIVATE -fsanitize=address,undefined)
+target_link_libraries(watch_portal_test CURL::libcurl)
+add_custom_target(portal_test COMMAND python3 ${PROJECT_SOURCE_DIR}/tests/portal_mock.py test $<TARGET_FILE:watch_portal_test> DEPENDS watch_portal_test VERBATIM)

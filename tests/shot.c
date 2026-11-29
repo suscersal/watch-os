@@ -10,6 +10,8 @@
 //   focus             сфокусировать первое поле ввода (покажет клавиатуру)
 //   scroll=<dy>       прокрутить сетку лаунчера (или первый прокручиваемый список открытого экрана) на dy пикселей
 //   tapout            нажать вне клавиатуры и поля (клавиатура должна закрыться)
+//   text=<n>:<строка> вписать строку в n-е (с нуля) поле ввода открытого экрана (форма входа в сеть и т.п.)
+//   check=<n>         включить n-й (с нуля) флажок открытого экрана
 //   face              показать циферблат
 //   time=<epoch>,<tz> задать время (epoch UTC, пояс в минутах), чтобы снимок не зависел от часов компьютера
 //   msg=<app>|<title>|<text>   добавить уведомление (как будто пришло с телефона)
@@ -247,6 +249,19 @@ int main(int argc, char **argv)
             tap(x, y);
         } else if (strncmp(s, "wait=", 5) == 0) {
             pump(atoi(s + 5) / 20);
+        } else if (strncmp(s, "text=", 5) == 0) {
+            int k = atoi(s + 5);
+            const char *colon = strchr(s + 5, ':');
+            nfound = 0; collect(lv_screen_active(), &lv_textarea_class);
+            if (!colon || k < 0 || k >= nfound) { fprintf(stderr, "bad text step %s\n", s); return 2; }
+            lv_textarea_set_text(found[k], colon + 1);
+            pump(10);
+        } else if (strncmp(s, "check=", 6) == 0) {
+            int k = atoi(s + 6);
+            nfound = 0; collect(lv_screen_active(), &lv_checkbox_class);
+            if (k < 0 || k >= nfound) { fprintf(stderr, "no checkbox %d\n", k); return 2; }
+            lv_obj_add_state(found[k], LV_STATE_CHECKED);
+            pump(10);
         } else if (strcmp(s, "tapout") == 0) {
             sys_keyboard_press_outside(lv_screen_active());
             pump(20);

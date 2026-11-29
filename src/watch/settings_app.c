@@ -4,6 +4,7 @@
 #include "paired_menu.h"
 #include "pairing.h"
 #include "plat.h"
+#include "portal_ui.h"
 #include "settings.h"
 #include "sync_net.h"
 #include "sync_proto.h"
@@ -213,6 +214,14 @@ static void open_colorcode_cb(lv_event_t *e)
     push(w_scr, scr);
 }
 
+// сеть требует входа в браузере (кафе, отель, вуз): форма портала на экране часов
+static void w_portal_cb(lv_event_t *e)
+{
+    LV_UNUSED(e);
+    lv_obj_t *scr = portal_ui_open(pop_cb);
+    if (scr) push(w_scr, scr);
+}
+
 static void open_wifi_cb(lv_event_t *e)
 {
     LV_UNUSED(e);
@@ -222,6 +231,7 @@ static void open_wifi_cb(lv_event_t *e)
     w_status = label(body, "", 0x9CA3AF, NULL);
     button(body, "Искать", 0x3B82F6, w_scan_cb, NULL);
     button(body, "Ввести цветной код", 0x8B5CF6, open_colorcode_cb, NULL);
+    button(body, "Войти в сеть (портал)", 0x0EA5E9, w_portal_cb, NULL);
     w_list = lv_obj_create(body);
     lv_obj_remove_style_all(w_list);
     lv_obj_set_width(w_list, lv_pct(100));

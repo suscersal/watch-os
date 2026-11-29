@@ -120,6 +120,114 @@ char *net_post_json(const char *url, const char *json, size_t max_size, int time
     return s.buf;
 }
 
+// ---------- net_http: один запрос без редиректов и без кук (для portal.c) ----------
+typedef struct { net_http_t *r; size_t max; size_t cookies_len; bool nomem; } http_sink_t;
+
+static esp_err_t on_portal_event(esp_http_client_event_t *evt)
+{
+    http_sink_t *s = evt->user_data;
+    net_http_t *r = s->r;
+    switch (evt->event_id) {
+    case HTTP_EVENT_ON_HEADER:
+        if (!evt->header_key || !evt->header_value) break;
+        if (strcasecmp(evt->header_key, "Location") == 0) {
+            snprintf(r->location, sizeof r->location, "%s", evt->header_value);
+        } else if (strcasecmp(evt->header_key, "Set-Cookie") == 0) {
+            size_t vn = strlen(evt->header_value);
+            if (s->cookies_len + vn + 2 <= sizeof r->cookies) {
+                memcpy(r->cookies + s->cookies_len, evt->header_value, vn);
+                s->cookies_len += vn;
+                r->cookies[s->cookies_len++] = '\n';
+                r->cookies[s->cookies_len] = '\0';
+            }
+        }
+        break;
+    case HTTP_EVENT_ON_DATA: {
+        if (s->nomem || evt->data_len <= 0) break;
+        size_t take = (size_t)evt->data_len;
+        if (r->body_len + take > s->max) { take = s->max - r->body_len; r->truncated = true; }
+        if (take == 0) break;
+        char *nb = realloc(r->body, r->body_len + take + 1);
+        if (!nb) { s->nomem = true; break; }
+        r->body = nb;
+        memcpy(r->body + r->body_len, evt->data, take);
+        r->body_len += take;
+        r->body[r->body_len] = '\0';
+        break;
+    }
+    default:
+        break;
+    }
+    return ESP_OK;
+}
+
+void net_http_free(net_http_t *r)
+{
+    if (!r) return;
+    free(r->body);
+    r->body = NULL;
+    r->body_len = 0;
+}
+
+bool net_http(const char *method, const char *url, const char *headers, const char *post_body,
+              size_t max_body, int timeout_s, net_http_t *out, char *err, size_t errn)
+{
+    memset(out, 0, sizeof *out);
+    if (strncmp(url, "http://", 7) != 0 && strncmp(url, "https://", 8) != 0) {
+        snprintf(err, errn, "Link must start with http:// or https://");
+        return false;
+    }
+    if (!wifi_is_connected() && !wifi_wait_connected(4000)) {
+        snprintf(err, errn, "No Wi-Fi connection");
+        return false;
+    }
+
+    bool post = method && strcmp(method, "POST") == 0;
+    http_sink_t s = { out, max_body, 0, false };
+    esp_http_client_config_t cfg = {
+        .url = url,
+        .method = post ? HTTP_METHOD_POST : HTTP_METHOD_GET,
+        .event_handler = on_portal_event,
+        .user_data = &s,
+        .timeout_ms = timeout_s * 1000,
+        .disable_auto_redirect = true,                // редиректы и куки ведёт portal.c: каждое перенаправление видно и проверяется
+        .user_agent = "watch-os/0.1",
+        .crt_bundle_attach = esp_crt_bundle_attach,   // HTTPS проверяется по набору корневых сертификатов
+        .buffer_size = 2048,                          // длинные Location и Set-Cookie порталов
+        .buffer_size_tx = 2048,                       // Cookie и Referer
+    };
+    esp_http_client_handle_t c = esp_http_client_init(&cfg);
+    if (!c) { snprintf(err, errn, "Network init failed"); return false; }
+
+    if (headers) {
+        char *copy = strdup(headers), *save = NULL;
+        if (copy) {
+            for (char *ln = strtok_r(copy, "\n", &save); ln; ln = strtok_r(NULL, "\n", &save)) {
+                char *colon = strchr(ln, ':');
+                if (!colon) continue;
+                *colon = '\0';
+                char *v = colon + 1;
+                while (*v == ' ') v++;
+                esp_http_client_set_header(c, ln, v);   // копирует строки
+            }
+            free(copy);
+        }
+    }
+    if (post) {
+        const char *b = post_body ? post_body : "";
+        esp_http_client_set_header(c, "Content-Type", "application/x-www-form-urlencoded");
+        esp_http_client_set_post_field(c, b, (int)strlen(b));
+    }
+    esp_err_t e = esp_http_client_perform(c);
+    int code = esp_http_client_get_status_code(c);
+    esp_http_client_cleanup(c);
+
+    if (s.nomem)     { net_http_free(out); snprintf(err, errn, "Out of memory"); return false; }
+    if (e != ESP_OK) { net_http_free(out); snprintf(err, errn, "%s", esp_err_to_name(e)); return false; }
+    out->status = code;
+    return true;
+}
+
 // Телефон раздаёт Wi-Fi и сам является шлюзом сети: его адрес = шлюз станции.
 bool net_phone_host(char *host, size_t n)
 {
