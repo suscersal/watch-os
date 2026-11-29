@@ -146,3 +146,11 @@ bool ai_ask_table(const char *question, const char *name, char *err, size_t errn
     free(ans);
     return ok;
 }
+
+void ai_session_reset(void)
+{
+    char err[96] = {0};
+    // Best-effort: выход из приложения не должен зависеть от доступности телефона.
+    char *ans = phone_post("/session/reset", "{}", 32, 2, err, sizeof err);
+    free(ans);
+}

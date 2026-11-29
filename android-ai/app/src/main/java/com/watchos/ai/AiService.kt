@@ -35,6 +35,7 @@ class AiService : Service() {
     private var wake: PowerManager.WakeLock? = null
     private val pool = Executors.newCachedThreadPool()
     private val apiLock = Any()      // к OpenRouter идёт один запрос за раз
+    private val conversation = java.util.ArrayDeque<Pair<String, String>>()
 
     companion object {
         const val PORT = 8788       // только loopback: приложение под VPN, ответы в раздачу из него не доходят
@@ -149,6 +150,10 @@ class AiService : Service() {
                 when {
                     req == null -> reply(out, 400, "Bad request")
                     req.first.startsWith("GET /ping") -> reply(out, 200, "ok")
+                    req.first.startsWith("POST /session/reset") -> {
+                        synchronized(apiLock) { conversation.clear() }
+                        reply(out, 200, "ok")
+                    }
                     req.first.startsWith("POST /stt") -> {
                         val wav = try { Base64.decode(JSONObject(String(req.second, Charsets.UTF_8)).optString("audio"), Base64.DEFAULT) } catch (_: Exception) { null }
                         if (wav == null || wav.size <= 44) { reply(out, 400, "No audio"); return }
@@ -302,15 +307,22 @@ class AiService : Service() {
             .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/jpeg;base64,$img")))
         if (key.isEmpty()) throw ApiError(503, "No ${prov.name} API key in Watch AI app")
 
-        val body = JSONObject()
-            .put("model", model)
-            .put("max_tokens", 800)   // запас: «думающие» модели тратят часть токенов на рассуждение
-            .put("messages", JSONArray()
-                .put(JSONObject().put("role", "system").put("content", system))
-                .put(JSONObject().put("role", "user").put("content", userContent)))
-            .toString()
-
         synchronized(apiLock) {
+            val messages = JSONArray()
+                .put(JSONObject().put("role", "system").put("content", system))
+            if (img == null && !table) {
+                for ((pastQuestion, pastAnswer) in conversation) {
+                    messages.put(JSONObject().put("role", "user").put("content", pastQuestion))
+                    messages.put(JSONObject().put("role", "assistant").put("content", pastAnswer))
+                }
+            }
+            messages.put(JSONObject().put("role", "user").put("content", userContent))
+            val body = JSONObject()
+                .put("model", model)
+                .put("max_tokens", 800)   // запас: «думающие» модели тратят часть токенов на рассуждение
+                .put("messages", messages)
+                .toString()
+
             val c = URL(prov.base + "/chat/completions").openConnection() as HttpURLConnection
             try {
                 c.requestMethod = "POST"
@@ -337,6 +349,10 @@ class AiService : Service() {
                 val msg = choices.getJSONObject(0).getJSONObject("message")
                 val content = if (msg.isNull("content")) "" else msg.getString("content").trim()
                 if (content.isEmpty()) throw ApiError(502, "Empty answer, try another model", retry = true)
+                if (img == null && !table) {
+                    conversation.addLast(Pair(q, content))
+                    while (conversation.size > 10) conversation.removeFirst()
+                }
                 return content
             } finally {
                 c.disconnect()

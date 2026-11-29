@@ -10,6 +10,9 @@
 // сохраняются). Блокирующий вызов, ждёт до ~60 с. При ошибке возвращает false и пишет причину в err.
 bool ai_ask(const char *question, char *out, size_t outn, char *err, size_t errn);
 
+// Сбрасывает историю диалога в приложении Watch AI на телефоне (только из памяти).
+void ai_session_reset(void);
+
 // Вопрос про фото: jpeg (JPEG из хранилища Gallery, до 256 КБ) уходит телефону base64-строкой в поле "img".
 // Модель на телефоне должна уметь картинки (по умолчанию openai/gpt-4o-mini умеет). Ответ - простой текст.
 bool ai_ask_image(const char *question, const uint8_t *jpeg, size_t n, char *out, size_t outn, char *err, size_t errn);

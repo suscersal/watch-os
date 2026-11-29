@@ -1,4 +1,5 @@
 #include "app_runtime.h"
+#include "ai.h"
 #include "fs.h"
 #include "sys_ui.h"
 #include "tables.h"
@@ -70,6 +71,7 @@ void app_runtime_launch(const app_info_t *a, lv_obj_t *launcher)
     load_initial_vars(root);
 
     lv_obj_t *scr = ui_build_screen(r, r->hist[0]);
+    ai_session_reset();   // новая сессия при запуске приложения
     g_run = r;
     lv_screen_load_anim(scr, LV_SCREEN_LOAD_ANIM_MOVE_LEFT, 200, 0, false);   // лаунчер не удаляем
 }
@@ -99,6 +101,7 @@ void app_nav_back(app_run_t *r)
         return;
     }
     // первый экран: выходим в лаунчер, экран приложения удаляется
+    ai_session_reset();   // очищаем контекст при выходе в лаунчер
     sys_confirm_close();
     g_run = NULL;
     lv_screen_load_anim(g_launcher, sys_exit_anim(), 200, 0, true);
