@@ -101,3 +101,20 @@ bool fs_is_dir(const char *path)
     struct stat st;
     return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
 }
+
+// Свободное место. ESP32: esp_vfs_fat_info (карта) / esp_littlefs_info (внутренняя память) в esp32/main/plat_esp.c.
+// ПК: statvfs; WATCH_FREE=<байт> для проверок притворяется, что свободно столько.
+#ifdef ESP_PLATFORM
+long long plat_free_bytes(const char *path);
+long long fs_free_bytes(const char *path) { return plat_free_bytes(path); }
+#else
+#include <sys/statvfs.h>
+long long fs_free_bytes(const char *path)
+{
+    const char *e = getenv("WATCH_FREE");
+    if (e && *e) return atoll(e);
+    struct statvfs sv;
+    if (!path || statvfs(path, &sv) != 0) return -1;
+    return (long long)sv.f_bavail * (long long)sv.f_frsize;
+}
+#endif

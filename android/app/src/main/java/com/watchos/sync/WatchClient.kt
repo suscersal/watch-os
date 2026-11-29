@@ -65,6 +65,7 @@ object Proto {
         9 -> tr("watch is locked", "часы заблокированы")
         10 -> tr("not allowed with this code", "с этим кодом не разрешено")
         11 -> tr("battery too low: put the watch on the charger (needs 30%)", "низкий заряд: поставьте часы на зарядку (нужно 30%)")
+        12 -> tr("not enough free space on the watch or microSD card", "недостаточно места на часах или карте microSD")
         else -> tr("error $code", "ошибка $code")
     }
 }

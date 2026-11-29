@@ -187,6 +187,7 @@ const char *plat_sd_root(void) { return plat_sd_present() ? BSP_SD_MOUNT_POINT :
 // ---------- сведения о системе («О часах») ----------
 #include "esp_heap_caps.h"
 #include "esp_littlefs.h"
+#include "esp_vfs_fat.h"
 #include "esp_ota_ops.h"
 
 void plat_sysinfo(plat_sysinfo_t *o)
@@ -207,4 +208,18 @@ void plat_sysinfo(plat_sysinfo_t *o)
         o->store_total = total;
         o->store_free  = total > used ? total - used : 0;
     }
+}
+
+// Свободное место: путь под точкой монтирования карты - FAT на microSD, всё остальное - раздел LittleFS "storage".
+long long plat_free_bytes(const char *path)
+{
+    size_t sl = strlen(BSP_SD_MOUNT_POINT);
+    if (path && strncmp(path, BSP_SD_MOUNT_POINT, sl) == 0 && (path[sl] == '/' || path[sl] == '\0')) {
+        uint64_t total = 0, fr = 0;
+        if (!g_sd_ok || esp_vfs_fat_info(BSP_SD_MOUNT_POINT, &total, &fr) != ESP_OK) return -1;
+        return (long long)fr;
+    }
+    size_t total = 0, used = 0;
+    if (esp_littlefs_info("storage", &total, &used) != ESP_OK) return -1;
+    return total > used ? (long long)(total - used) : 0;
 }

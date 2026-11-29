@@ -21,7 +21,7 @@
 #define YELLOW     0xFFD60A                  // цвет секундомера (как у его иконки в сетке)
 
 static struct {
-    lv_obj_t   *time, *chip, *chip_txt, *alarm, *wifi, *batt;
+    lv_obj_t   *time, *chip, *chip_txt, *alarm, *sd, *wifi, *batt;
     lv_timer_t *timer;
     // меню таймера
     int         pmode;                                  // что показывает меню: 0 - таймер, 1 - секундомер
@@ -251,6 +251,11 @@ static void refresh_bar(void)
         if (al) lv_obj_remove_flag(B.alarm, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(B.alarm, LV_OBJ_FLAG_HIDDEN);
     }
 
+    bool sd = plat_sd_present();                        // значок карты, пока она вставлена и читается
+    if (sd == lv_obj_has_flag(B.sd, LV_OBJ_FLAG_HIDDEN)) {
+        if (sd) lv_obj_remove_flag(B.sd, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(B.sd, LV_OBJ_FLAG_HIDDEN);
+    }
+
     int mode = cur_mode();
     if (mode < 0) {
         lv_obj_add_flag(B.chip, LV_OBJ_FLAG_HIDDEN);
@@ -307,6 +312,20 @@ static lv_obj_t *alarm_icon(lv_obj_t *p)
     return c;
 }
 
+// Значок microSD: контур карты и три контакта сверху. Показывается, только пока карта смонтирована.
+static lv_obj_t *sd_icon(lv_obj_t *p)
+{
+    lv_obj_t *c = lv_obj_create(p);
+    lv_obj_remove_style_all(c);
+    lv_obj_remove_flag(c, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(c, 14, 20);
+    dot(c, 0, 1, 14, 19, 3, true);       // корпус
+    dot(c, 3, 4, 2, 5, 0, false);        // контакты
+    dot(c, 6, 4, 2, 5, 0, false);
+    dot(c, 9, 4, 2, 5, 0, false);
+    return c;
+}
+
 static void bar_timer_cb(lv_timer_t *t) { LV_UNUSED(t); refresh_bar(); }
 
 static void on_timer_changed(void)
@@ -336,6 +355,8 @@ void statusbar_init(void)
     lv_obj_align(right, LV_ALIGN_TOP_RIGHT, -SIDE, BAR_Y - 2);
     B.alarm = alarm_icon(right);
     lv_obj_add_flag(B.alarm, LV_OBJ_FLAG_HIDDEN);
+    B.sd = sd_icon(right);
+    lv_obj_add_flag(B.sd, LV_OBJ_FLAG_HIDDEN);
     B.wifi = label_at(right, LV_SYMBOL_WIFI, WATCH_FONT_SMALL, 0xFFFFFF, LV_ALIGN_DEFAULT, 0, 0);
     B.batt = label_at(right, "", WATCH_FONT_SMALL, 0xFFFFFF, LV_ALIGN_DEFAULT, 0, 0);
 

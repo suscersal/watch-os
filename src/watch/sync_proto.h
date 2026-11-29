@@ -51,6 +51,7 @@
 #define SYNC_E_STORAGE       7        // нет места или запись не удалась
 #define SYNC_E_UNSUPPORTED   8
 #define SYNC_E_LOCKED        9        // часы заблокированы PIN-кодом
+#define SYNC_E_NOSPACE       12       // свободного места меньше размера файла (проверка до передачи, ничего не записано)
 #define SYNC_E_LOWBATT       11       // мало заряда для обновления прошивки: поставьте часы на зарядку
 #define SYNC_E_SCOPE         10       // команда не разрешена для этого кода (постоянный код пускает только TIME и MESSAGE)
 

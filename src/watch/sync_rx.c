@@ -252,6 +252,8 @@ static void on_photo_end(void)
     emit(SYNC_EV_PHOTO);
 }
 
+#define AUDIO_SPACE_RESERVE (64 * 1024)   // запас под обложку (до 20 КБ) и служебные данные файловой системы
+
 // AUDIO_BEGIN: id u32, size u32, crc u32, name_len u8, name. Имя очищается от путей и получает суффикс .wav.
 static void on_audio_begin(void)
 {
@@ -274,6 +276,10 @@ static void on_audio_begin(void)
     snprintf(S.a_path, sizeof S.a_path, "%s/%s", music_dir(), name);
     if (fs_file_size(S.a_path) >= 0) { send_ok(SYNC_T_AUDIO_BEGIN, SYNC_S_HAVE); return; }   // уже есть
     fs_mkdir(music_dir());
+    {                                                       // место проверяем до передачи, а не после половины файла
+        long long fr = fs_free_bytes(music_dir());
+        if (fr >= 0 && fr < (long long)size + AUDIO_SPACE_RESERVE) { send_err(SYNC_T_AUDIO_BEGIN, SYNC_E_NOSPACE); return; }
+    }
     {
         size_t pl = strlen(S.a_path) - 4;                   // путь заканчивается на .wav
         memcpy(S.a_cover, S.a_path, pl);

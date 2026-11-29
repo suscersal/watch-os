@@ -282,6 +282,16 @@ int main(int argc, char **argv)
         free(fw); free(junk);
         ota_set_hw(NULL);
     }
+    {   // музыка: места мало - отказ сразу на AUDIO_BEGIN (до передачи), хватает - READY
+        uint8_t ab[13 + 8];
+        w32(ab, 7); w32(ab + 4, 300000); w32(ab + 8, 0); ab[12] = 8; memcpy(ab + 13, "test.wav", 8);
+        setenv("WATCH_FREE", "100000", 1);
+        CHECK(tx(SYNC_T_AUDIO_BEGIN, ab, sizeof ab) && resp_type() == SYNC_T_ERR && resp_code() == SYNC_E_NOSPACE, "audio: not enough free space -> NOSPACE before any data");
+        setenv("WATCH_FREE", "100000000", 1);
+        CHECK(tx(SYNC_T_AUDIO_BEGIN, ab, sizeof ab) && resp_type() == SYNC_T_OK && resp_code() == SYNC_S_READY, "audio: enough free space -> READY");
+        unsetenv("WATCH_FREE");
+        open_session("123456"); CHECK(hello("123456"), "audio: new session after the space test");   // недокачанный трек бросается
+    }
     uint8_t badt[10] = {0};
     CHECK(tx(SYNC_T_TIME, badt, 10) && resp_type() == SYNC_T_ERR, "TIME with epoch 0 rejected");
 
