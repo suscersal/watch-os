@@ -9,3 +9,7 @@ void stopwatch_open(lv_obj_t *launcher);
 
 bool     stopwatch_running(void);
 uint32_t stopwatch_elapsed_ms(void);
+bool     stopwatch_active(void);     // идёт или остановлен, но не сброшен (для значка в строке состояния)
+void     stopwatch_pause(void);      // идёт -> стоп
+void     stopwatch_resume(void);     // стоп -> идёт
+void     stopwatch_reset(void);      // обнулить время и круги

@@ -6,6 +6,8 @@
 #include "plat.h"
 #include "power.h"
 #include "timer_app.h"
+#include "stopwatch_app.h"
+#include "alarm_app.h"
 #include "watch_fonts.h"
 #include "watchface.h"
 #include "ws_style.h"
@@ -16,11 +18,13 @@
 #define BAR_Y      10                         // верх текста; при 4-6 px время и значки упирались в скругление
 #define STOPWATCH  "\xEF\x8B\xB2"         // FontAwesome f2f2, есть в шрифтах проекта
 #define ORANGE     0xFF8800
+#define YELLOW     0xFFD60A                  // цвет секундомера (как у его иконки в сетке)
 
 static struct {
     lv_obj_t   *time, *chip, *chip_txt, *alarm, *wifi, *batt;
     lv_timer_t *timer;
     // меню таймера
+    int         pmode;                                  // что показывает меню: 0 - таймер, 1 - секундомер
     lv_obj_t   *scrim, *p_state, *p_time, *p_main_lbl, *p_bar, *p_el, *p_tot;
     lv_timer_t *ptimer;
 } B;
@@ -31,7 +35,21 @@ static void fmt_ms(char *b, size_t n, uint32_t ms)       // "03:41", секун�
     snprintf(b, n, "%02u:%02u", (unsigned)(s / 60), (unsigned)(s % 60));
 }
 
-// ---------- меню таймера ----------
+static void fmt_sw(char *b, size_t n, uint32_t ms)       // секундомер: "03:41", от часа "1:03:41"
+{
+    uint32_t s = ms / 1000;
+    if (s >= 3600) snprintf(b, n, "%u:%02u:%02u", (unsigned)(s / 3600), (unsigned)(s / 60 % 60), (unsigned)(s % 60));
+    else           snprintf(b, n, "%02u:%02u", (unsigned)(s / 60), (unsigned)(s % 60));
+}
+
+// Что показывает значок: таймер важнее секундомера; -1 - ничего.
+static int cur_mode(void)
+{
+    if (timer_state() != TIMER_IDLE) return 0;
+    return stopwatch_active() ? 1 : -1;
+}
+
+// ---------- меню таймера / секундомера ----------
 static void popup_update(void);
 
 void statusbar_popup_close(void)
@@ -50,13 +68,15 @@ static void stop_cb(lv_event_t *e)
 {
     LV_UNUSED(e);
     haptic_tick();
-    timer_stop();                 // меню закроется само: таймер больше не активен
+    if (B.pmode == 0) timer_stop();       // меню закроется само: таймер больше не активен
+    else              stopwatch_reset();
 }
 
 static void main_cb(lv_event_t *e)
 {
     LV_UNUSED(e);
     haptic_tick();
+    if (B.pmode == 1) { if (stopwatch_running()) stopwatch_pause(); else stopwatch_resume(); return; }
     if (timer_state() == TIMER_RUNNING) timer_pause(); else timer_resume();   // пауза / продолжить / заново
 }
 
@@ -92,7 +112,10 @@ static void popup_timer_cb(lv_timer_t *t) { LV_UNUSED(t); popup_update(); }
 
 static void popup_open(void)
 {
-    if (B.scrim || timer_state() == TIMER_IDLE) return;
+    int mode = cur_mode();
+    if (B.scrim || mode < 0) return;
+    B.pmode = mode;
+    uint32_t accent = mode ? YELLOW : ORANGE;
 
     B.scrim = lv_obj_create(lv_layer_top());
     lv_obj_remove_style_all(B.scrim);
@@ -104,12 +127,12 @@ static void popup_open(void)
 
     lv_obj_t *card = lv_obj_create(B.scrim);
     lv_obj_remove_flag(card, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_size(card, 378, 196);
+    lv_obj_set_size(card, 378, mode ? 160 : 196);
     lv_obj_align(card, LV_ALIGN_TOP_MID, 0, STATUSBAR_H + 6);
     lv_obj_set_style_pad_all(card, 0, 0);
     lv_obj_set_style_radius(card, 36, 0);
     lv_obj_set_style_bg_color(card, lv_color_hex(0x050505), 0);
-    lv_obj_set_style_bg_grad_color(card, lv_color_hex(0x3A2110), 0);
+    lv_obj_set_style_bg_grad_color(card, lv_color_hex(mode ? 0x3A3410 : 0x3A2110), 0);
     lv_obj_set_style_bg_grad_dir(card, LV_GRAD_DIR_VER, 0);
     lv_obj_set_style_border_width(card, 1, 0);
     lv_obj_set_style_border_color(card, lv_color_hex(0x2A2A2E), 0);
@@ -122,18 +145,18 @@ static void popup_open(void)
     lv_obj_set_style_radius(ico, 16, 0);
     lv_obj_set_style_border_width(ico, 0, 0);
     lv_obj_set_style_pad_all(ico, 0, 0);
-    lv_obj_set_style_bg_color(ico, lv_color_hex(ORANGE), 0);
+    lv_obj_set_style_bg_color(ico, lv_color_hex(accent), 0);
     lv_obj_t *g = label_at(ico, STOPWATCH, WATCH_FONT_LARGE, 0x000000, LV_ALIGN_CENTER, 0, 0);
     LV_UNUSED(g);
 
-    label_at(card, "Таймер", WATCH_FONT_BOLD_S, 0xFFFFFF, LV_ALIGN_TOP_LEFT, 90, 20);
+    label_at(card, mode ? "Секундомер" : "Таймер", WATCH_FONT_BOLD_S, 0xFFFFFF, LV_ALIGN_TOP_LEFT, 90, 20);
     B.p_state = label_at(card, "", WATCH_FONT_SMALL, 0x9CA3AF, LV_ALIGN_TOP_LEFT, 90, 48);
     B.p_time = label_at(card, "00:00", WATCH_FONT_MID, 0xFFFFFF, LV_ALIGN_TOP_RIGHT, -20, 16);
 
     lv_obj_t *stop_lbl;
     pill(card, 18, 165, WS_FILL2, 0xFFFFFF, stop_cb, &stop_lbl);
-    lv_label_set_text(stop_lbl, LV_SYMBOL_STOP "  Стоп");
-    pill(card, 195, 165, ORANGE, 0x000000, main_cb, &B.p_main_lbl);
+    lv_label_set_text(stop_lbl, mode ? LV_SYMBOL_REFRESH "  Сброс" : LV_SYMBOL_STOP "  Стоп");
+    pill(card, 195, 165, accent, 0x000000, main_cb, &B.p_main_lbl);
 
     B.p_el = label_at(card, "00:00", WATCH_FONT_SMALL, 0x9CA3AF, LV_ALIGN_TOP_LEFT, 20, 162);
     B.p_tot = label_at(card, "00:00", WATCH_FONT_SMALL, 0x9CA3AF, LV_ALIGN_TOP_RIGHT, -20, 162);
@@ -144,6 +167,12 @@ static void popup_open(void)
     lv_obj_set_style_bg_color(B.p_bar, lv_color_hex(0x55555A), LV_PART_MAIN);
     lv_obj_set_style_bg_color(B.p_bar, lv_color_hex(0xE5E5E5), LV_PART_INDICATOR);
 
+    if (mode) {                                              // у секундомера нет конца отсчёта: полосу и подписи прячем
+        lv_obj_add_flag(B.p_bar, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(B.p_el, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(B.p_tot, LV_OBJ_FLAG_HIDDEN);
+    }
+
     B.ptimer = lv_timer_create(popup_timer_cb, 250, NULL);
     popup_update();
 }
@@ -151,10 +180,18 @@ static void popup_open(void)
 static void popup_update(void)
 {
     if (!B.scrim) return;
-    timer_state_t st = timer_state();
-    if (st == TIMER_IDLE || lock_screen_is_locked() || power_screen_off()) { statusbar_popup_close(); return; }
-    uint32_t total = timer_total_ms(), rem = timer_remaining_ms();
+    if (cur_mode() != B.pmode || lock_screen_is_locked() || power_screen_off()) { statusbar_popup_close(); return; }
     char b[12];
+    if (B.pmode == 1) {
+        bool run = stopwatch_running();
+        fmt_sw(b, sizeof b, stopwatch_elapsed_ms());
+        lv_label_set_text(B.p_time, b);
+        lv_label_set_text(B.p_state, run ? "Идёт" : "Пауза");
+        lv_label_set_text(B.p_main_lbl, run ? LV_SYMBOL_PAUSE "  Пауза" : LV_SYMBOL_PLAY " Продолжить");
+        return;
+    }
+    timer_state_t st = timer_state();
+    uint32_t total = timer_total_ms(), rem = timer_remaining_ms();
     fmt_ms(b, sizeof b, rem);
     lv_label_set_text(B.p_time, b);
     const char *state = "Идёт отсчёт", *main_txt = LV_SYMBOL_PAUSE "  Пауза";
@@ -192,9 +229,6 @@ static void refresh_bar(void)
         lv_obj_remove_flag(B.time, LV_OBJ_FLAG_HIDDEN);
     }
 
-    if (alarm_any_active()) lv_obj_remove_flag(B.alarm, LV_OBJ_FLAG_HIDDEN);   // значок будильника, пока включён хотя бы один
-    else                    lv_obj_add_flag(B.alarm, LV_OBJ_FLAG_HIDDEN);
-
     char ip[40];
     lv_obj_set_style_text_color(B.wifi, plat_local_ip(ip, sizeof ip) ? lv_color_white() : lv_color_hex(0x4B5563), 0);
 
@@ -212,17 +246,65 @@ static void refresh_bar(void)
         lv_obj_add_flag(B.batt, LV_OBJ_FLAG_HIDDEN);   // батареи нет или не читается: не рисуем неправду
     }
 
-    timer_state_t st = timer_state();
-    if (st == TIMER_IDLE) {
+    bool al = alarm_any_active();                       // значок будильника, пока включён хотя бы один
+    if (al == lv_obj_has_flag(B.alarm, LV_OBJ_FLAG_HIDDEN)) {
+        if (al) lv_obj_remove_flag(B.alarm, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(B.alarm, LV_OBJ_FLAG_HIDDEN);
+    }
+
+    int mode = cur_mode();
+    if (mode < 0) {
         lv_obj_add_flag(B.chip, LV_OBJ_FLAG_HIDDEN);
     } else {
         char b[24], t[12];
-        fmt_ms(t, sizeof t, timer_remaining_ms());
+        uint32_t col;
+        if (mode == 0) {
+            timer_state_t st = timer_state();
+            fmt_ms(t, sizeof t, timer_remaining_ms());
+            col = st == TIMER_DONE ? 0xFF453A : st == TIMER_PAUSED ? 0xD1D5DB : ORANGE;
+        } else {
+            fmt_sw(t, sizeof t, stopwatch_elapsed_ms());
+            col = stopwatch_running() ? YELLOW : 0xD1D5DB;
+        }
         snprintf(b, sizeof b, STOPWATCH " %s", t);
         if (strcmp(lv_label_get_text(B.chip_txt), b) != 0) lv_label_set_text(B.chip_txt, b);
-        lv_obj_set_style_text_color(B.chip_txt, st == TIMER_DONE ? lv_color_hex(0xFF453A) : st == TIMER_PAUSED ? lv_color_hex(0xD1D5DB) : lv_color_hex(ORANGE), 0);
+        lv_obj_set_style_text_color(B.chip_txt, lv_color_hex(col), 0);
+        lv_obj_set_style_bg_color(B.chip, lv_color_hex(mode ? YELLOW : ORANGE), 0);
         lv_obj_remove_flag(B.chip, LV_OBJ_FLAG_HIDDEN);
     }
+}
+
+// Значок будильника (будильник-часы): циферблат, два колокольчика сверху, стрелки. Рисуется примитивами,
+// в шрифтах проекта такого символа нет.
+static lv_obj_t *dot(lv_obj_t *p, int x, int y, int w, int h, int radius, bool ring)
+{
+    lv_obj_t *o = lv_obj_create(p);
+    lv_obj_remove_style_all(o);
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(o, w, h);
+    lv_obj_set_pos(o, x, y);
+    lv_obj_set_style_radius(o, radius, 0);
+    if (ring) {
+        lv_obj_set_style_border_width(o, 2, 0);
+        lv_obj_set_style_border_color(o, lv_color_white(), 0);
+    } else {
+        lv_obj_set_style_bg_color(o, lv_color_white(), 0);
+        lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+    }
+    return o;
+}
+
+static lv_obj_t *alarm_icon(lv_obj_t *p)
+{
+    lv_obj_t *c = lv_obj_create(p);
+    lv_obj_remove_style_all(c);
+    lv_obj_remove_flag(c, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(c, 20, 20);
+    dot(c, 2, 3, 16, 16, LV_RADIUS_CIRCLE, true);    // циферблат
+    dot(c, 0, 0, 7, 7, LV_RADIUS_CIRCLE, false);     // колокольчики
+    dot(c, 13, 0, 7, 7, LV_RADIUS_CIRCLE, false);
+    dot(c, 9, 7, 2, 5, 0, false);                    // стрелки: вверх и вправо от центра
+    dot(c, 9, 10, 5, 2, 0, false);
+    return c;
 }
 
 static void bar_timer_cb(lv_timer_t *t) { LV_UNUSED(t); refresh_bar(); }
@@ -252,7 +334,7 @@ void statusbar_init(void)
     lv_obj_set_flex_align(right, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(right, 10, 0);
     lv_obj_align(right, LV_ALIGN_TOP_RIGHT, -SIDE, BAR_Y - 2);
-    B.alarm = label_at(right, LV_SYMBOL_BELL, WATCH_FONT_SMALL, ORANGE, LV_ALIGN_DEFAULT, 0, 0);
+    B.alarm = alarm_icon(right);
     lv_obj_add_flag(B.alarm, LV_OBJ_FLAG_HIDDEN);
     B.wifi = label_at(right, LV_SYMBOL_WIFI, WATCH_FONT_SMALL, 0xFFFFFF, LV_ALIGN_DEFAULT, 0, 0);
     B.batt = label_at(right, "", WATCH_FONT_SMALL, 0xFFFFFF, LV_ALIGN_DEFAULT, 0, 0);

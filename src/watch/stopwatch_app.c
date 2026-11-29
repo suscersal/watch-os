@@ -101,20 +101,34 @@ static void refresh(void)
 
 static void tick_cb(lv_timer_t *t) { LV_UNUSED(t); if (S.run) refresh(); }
 
+static void sw_stop(void)
+{
+    if (!S.run) return;
+    S.base_ms = elapsed();
+    S.run = false;
+    if (tick) lv_timer_pause(tick);
+}
+
+static void sw_start(void)
+{
+    if (S.run || S.base_ms >= MAX_MS) return;
+    S.t0 = lv_tick_get();
+    S.run = true;
+    if (tick) lv_timer_resume(tick);
+}
+
+static void sw_reset(void)
+{
+    S.base_ms = 0;
+    g_nlaps = 0;
+    rebuild_laps();
+}
+
 static void main_cb(lv_event_t *e)
 {
     LV_UNUSED(e);
     haptic_tick();
-    if (S.run) {
-        S.base_ms = elapsed();
-        S.run = false;
-        if (tick) lv_timer_pause(tick);
-    } else {
-        if (S.base_ms >= MAX_MS) return;
-        S.t0 = lv_tick_get();
-        S.run = true;
-        if (tick) lv_timer_resume(tick);
-    }
+    if (S.run) sw_stop(); else sw_start();
     refresh();
 }
 
@@ -128,9 +142,7 @@ static void left_cb(lv_event_t *e)
         rebuild_laps();
     } else if (S.base_ms > 0) {                    // сброс
         haptic_tick();
-        S.base_ms = 0;
-        g_nlaps = 0;
-        rebuild_laps();
+        sw_reset();
     }
     refresh();
 }
@@ -195,3 +207,9 @@ void stopwatch_open(lv_obj_t *launcher)
     refresh();
     lv_screen_load_anim(scr, LV_SCREEN_LOAD_ANIM_MOVE_LEFT, 200, 0, false);
 }
+
+// ---------- управление извне (строка состояния) ----------
+bool stopwatch_active(void)  { return S.run || S.base_ms > 0; }
+void stopwatch_pause(void)   { sw_stop();  refresh(); }
+void stopwatch_resume(void)  { sw_start(); refresh(); }
+void stopwatch_reset(void)   { sw_stop(); sw_reset(); refresh(); }
