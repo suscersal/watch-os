@@ -15,6 +15,8 @@
 //   msg=<app>|<title>|<text>   добавить уведомление (как будто пришло с телефона)
 //   swipeup           свайп вверх от нижнего края (выход из приложения, как на iPhone)
 //   swipe             свайп вправо (выход из приложения; на лаунчере ничего не делает)
+//   facekind=<0..2>   выбрать вариант циферблата (после шага face)
+//   hold=<x>,<y>      долгое нажатие в точку (на циферблате открывает выбор)
 //   tap=<x>,<y>       настоящее нажатие в точку экрана (410x502)
 //   wait=<мс>         подождать (время виртуальное): идёт запись, воспроизведение, таймеры
 #include "watch/lvgl_inc.h"
@@ -167,6 +169,7 @@ int main(int argc, char **argv)
     lv_indev_set_read_cb(ptr, ptr_read);
 
     watch_launcher_create();
+    app_manager_scan_more("tests/apps");   // образцы Tools, Hello, Pics: можно открыть командой app=<имя>
     pump(40);
     lv_obj_t *launcher = lv_screen_active();
 
@@ -213,6 +216,14 @@ int main(int argc, char **argv)
         } else if (strcmp(s, "face") == 0) {
             watchface_show(launcher);
             pump(30);
+        } else if (strncmp(s, "facekind=", 9) == 0) {
+            watchface_set_kind(atoi(s + 9));             // вариант циферблата 0..2; сработает, когда циферблат на экране (шаг face)
+            pump(30);
+        } else if (strncmp(s, "hold=", 5) == 0) {
+            int x, y;
+            if (sscanf(s + 5, "%d,%d", &x, &y) != 2) { fprintf(stderr, "bad hold\n"); return 2; }
+            g_pt.x = x; g_pt.y = y; g_state = LV_INDEV_STATE_PRESSED; pump(40);   // ~800 мс: долгое нажатие
+            g_state = LV_INDEV_STATE_RELEASED; pump(10);
         } else if (strncmp(s, "time=", 5) == 0) {
             long long e = 0; int tz = 0;
             if (sscanf(s + 5, "%lld,%d", &e, &tz) != 2) { fprintf(stderr, "bad time step\n"); return 2; }

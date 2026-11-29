@@ -2,35 +2,73 @@
 #include "clock.h"
 #include "messages.h"
 #include "power.h"
+#include "settings.h"
 #include "statusbar.h"
 #include "watch_fonts.h"
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
 void watch_launcher_home(void);   // launcher.c
 static lv_obj_t   *g_launcher;
-static lv_obj_t   *g_face, *g_time, *g_date, *g_unread, *g_hint;
+static lv_obj_t   *g_face, *g_time, *g_time2, *g_date, *g_unread, *g_hint, *g_picker;
+static lv_obj_t   *g_hand_h, *g_hand_m, *g_hand_s;      // стрелки (вариант 2)
 static lv_timer_t *g_timer;
 static bool        g_hooks;
+static bool        g_long;                              // долгое нажатие уже обработано: следующий CLICKED (отпускание) игнорируем
+static int         g_kind;                              // показанный вариант: 0 классика, 1 два ряда, 2 стрелки
+
+#define FACE_W  410
+#define FACE_H  502
+#define CX      (FACE_W / 2)
+#define CY      (FACE_H / 2)
+
+static const char *const kind_names[SETTINGS_FACE_COUNT] = { "Классика", "Два ряда", "Стрелки" };
+
+// Точки стрелок живут дольше линий: lv_line хранит указатель, а не копию.
+static lv_point_precise_t pts_h[2], pts_m[2], pts_s[2], pts_tick[12][2];
 
 static const char *const days[]   = { "Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб" };
 static const char *const months[] = { "янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек" };
 
 static void set_text(lv_obj_t *l, const char *t) { if (strcmp(lv_label_get_text(l), t) != 0) lv_label_set_text(l, t); }
 
+// Конец стрелки: угол в градусах от 12 часов по часовой, r - длина, tail - хвост за центром.
+static void hand_set(lv_obj_t *line, lv_point_precise_t *p, int deg, int r, int tail)
+{
+    int sn = lv_trigo_sin((int16_t)deg), cs = lv_trigo_cos((int16_t)deg);
+    p[0].x = CX - ((tail * sn) >> 15);
+    p[0].y = CY + ((tail * cs) >> 15);
+    p[1].x = CX + ((r * sn) >> 15);
+    p[1].y = CY - ((r * cs) >> 15);
+    lv_obj_invalidate(line);
+}
+
 static void refresh(void)
 {
     if (!g_face) return;
     struct tm t;
     char b[64];
-    if (clock_local(&t)) {
-        snprintf(b, sizeof b, "%02d:%02d", t.tm_hour, t.tm_min);
-        set_text(g_time, b);
+    bool have = clock_local(&t);
+    if (have) {
+        if (g_kind == 1) {
+            snprintf(b, sizeof b, "%02d", t.tm_hour); set_text(g_time, b);
+            snprintf(b, sizeof b, "%02d", t.tm_min);  set_text(g_time2, b);
+        } else if (g_kind == 0) {
+            snprintf(b, sizeof b, "%02d:%02d", t.tm_hour, t.tm_min);
+            set_text(g_time, b);
+        } else {
+            int h = t.tm_hour % 12;
+            hand_set(g_hand_h, pts_h, h * 30 + t.tm_min / 2, 100, 0);
+            hand_set(g_hand_m, pts_m, t.tm_min * 6 + t.tm_sec / 10, 150, 0);
+            hand_set(g_hand_s, pts_s, t.tm_sec * 6, 160, 28);
+        }
         snprintf(b, sizeof b, "%s, %d %s", days[t.tm_wday % 7], t.tm_mday, months[t.tm_mon % 12]);
         set_text(g_date, b);
         lv_obj_add_flag(g_hint, LV_OBJ_FLAG_HIDDEN);
     } else {
-        set_text(g_time, "--:--");
+        if (g_kind == 1) { set_text(g_time, "--"); set_text(g_time2, "--"); }
+        else if (g_kind == 0) set_text(g_time, "--:--");
         set_text(g_date, "Время не задано");
         lv_obj_remove_flag(g_hint, LV_OBJ_FLAG_HIDDEN);   // подсказка, как задать время
     }
@@ -45,7 +83,8 @@ static void face_deleted_cb(lv_event_t *e)
 {
     LV_UNUSED(e);
     if (g_timer) { lv_timer_delete(g_timer); g_timer = NULL; }
-    g_face = g_time = g_date = g_unread = g_hint = NULL;
+    g_face = g_time = g_time2 = g_date = g_unread = g_hint = g_picker = NULL;
+    g_hand_h = g_hand_m = g_hand_s = NULL;
 }
 
 static void slide_done_cb(lv_anim_t *a) { lv_obj_delete_async((lv_obj_t *)a->var); }
@@ -58,7 +97,8 @@ void watchface_hide(bool animate)
     lv_obj_t *f = g_face;
     g_face = NULL;                      // дальше лаунчер считает, что циферблата нет, а объект доживает анимацию
     if (g_timer) { lv_timer_delete(g_timer); g_timer = NULL; }
-    g_time = g_date = g_unread = g_hint = NULL;
+    g_time = g_time2 = g_date = g_unread = g_hint = g_picker = NULL;
+    g_hand_h = g_hand_m = g_hand_s = NULL;
     lv_obj_remove_event_cb(f, face_deleted_cb);
     lv_obj_remove_flag(f, LV_OBJ_FLAG_CLICKABLE);
     if (!animate) { lv_obj_delete(f); return; }
@@ -73,10 +113,14 @@ void watchface_hide(bool animate)
     lv_anim_start(&a);
 }
 
+static void picker_open(void);
+
 static void face_event_cb(lv_event_t *e)
 {
     lv_event_code_t c = lv_event_get_code(e);
-    if (c == LV_EVENT_CLICKED) watchface_hide(true);
+    if (c == LV_EVENT_PRESSED) g_long = false;
+    else if (c == LV_EVENT_LONG_PRESSED) { g_long = true; picker_open(); }
+    else if (c == LV_EVENT_CLICKED) { if (g_long) g_long = false; else watchface_hide(true); }   // CLICKED приходит и после долгого нажатия
     else if (c == LV_EVENT_GESTURE && lv_indev_get_gesture_dir(lv_indev_active()) == LV_DIR_TOP) watchface_hide(true);
 }
 
@@ -93,6 +137,152 @@ static void on_wake(void)
 }
 
 static void msgs_changed(void) { refresh(); }
+
+static lv_obj_t *make_label(const lv_font_t *f, uint32_t color)
+{
+    lv_obj_t *l = lv_label_create(g_face);
+    if (f) lv_obj_set_style_text_font(l, f, 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(color), 0);
+    lv_label_set_text(l, "");
+    return l;
+}
+
+// Содержимое циферблата выбранного варианта. Общие части (дата, непрочитанные, подсказка, стрелка вверх) есть у всех.
+static void build_content(int kind)
+{
+    if (kind < 0 || kind >= SETTINGS_FACE_COUNT) kind = 0;
+    g_kind = kind;
+    g_time = g_time2 = g_hand_h = g_hand_m = g_hand_s = NULL;
+    int date_y = 0, unread_y = 120, hint_y = 170;
+
+    if (kind == 0) {
+        g_time = make_label(WATCH_FONT_TIME, 0xFFFFFF);
+        lv_label_set_text(g_time, "--:--");
+        lv_obj_align(g_time, LV_ALIGN_CENTER, 0, -50);
+    } else if (kind == 1) {
+        g_time = make_label(WATCH_FONT_TIME, 0xFFFFFF);                 // часы
+        g_time2 = make_label(WATCH_FONT_TIME, 0xFF9F0A);                // минуты акцентным цветом
+        lv_label_set_text(g_time, "--");
+        lv_label_set_text(g_time2, "--");
+        lv_obj_align(g_time, LV_ALIGN_CENTER, 0, -118);
+        lv_obj_align(g_time2, LV_ALIGN_CENTER, 0, 0);
+        date_y = 100; unread_y = 150; hint_y = 195;
+    } else {
+        for (int i = 0; i < 12; i++) {                                   // деления: длиннее на 12, 3, 6, 9
+            int deg = i * 30, r1 = (i % 3 == 0) ? 170 : 182, r2 = 196;
+            int sn = lv_trigo_sin((int16_t)deg), cs = lv_trigo_cos((int16_t)deg);
+            pts_tick[i][0].x = CX + ((r1 * sn) >> 15); pts_tick[i][0].y = CY - ((r1 * cs) >> 15);
+            pts_tick[i][1].x = CX + ((r2 * sn) >> 15); pts_tick[i][1].y = CY - ((r2 * cs) >> 15);
+            lv_obj_t *tk = lv_line_create(g_face);
+            lv_line_set_points(tk, pts_tick[i], 2);
+            lv_obj_set_style_line_width(tk, (i % 3 == 0) ? 5 : 3, 0);
+            lv_obj_set_style_line_color(tk, lv_color_hex((i % 3 == 0) ? 0xFFFFFF : 0x6B7280), 0);
+            lv_obj_set_style_line_rounded(tk, true, 0);
+        }
+        static lv_point_precise_t *const pp[3] = { pts_h, pts_m, pts_s };
+        static const int      wd[3] = { 9, 6, 3 };
+        static const uint32_t cl[3] = { 0xFFFFFF, 0xFFFFFF, 0xFF9F0A };
+        lv_obj_t **hands[3] = { &g_hand_h, &g_hand_m, &g_hand_s };
+        for (int i = 0; i < 3; i++) {
+            pp[i][0].x = CX; pp[i][0].y = CY; pp[i][1].x = CX; pp[i][1].y = CY - 60;
+            lv_obj_t *h = lv_line_create(g_face);
+            lv_line_set_points(h, pp[i], 2);
+            lv_obj_set_style_line_width(h, wd[i], 0);
+            lv_obj_set_style_line_color(h, lv_color_hex(cl[i]), 0);
+            lv_obj_set_style_line_rounded(h, true, 0);
+            *hands[i] = h;
+        }
+        lv_obj_t *hub = lv_obj_create(g_face);                           // втулка в центре
+        lv_obj_remove_style_all(hub);
+        lv_obj_set_size(hub, 14, 14);
+        lv_obj_set_style_radius(hub, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_color(hub, lv_color_hex(0xFF9F0A), 0);
+        lv_obj_set_style_bg_opa(hub, LV_OPA_COVER, 0);
+        lv_obj_align(hub, LV_ALIGN_CENTER, 0, 0);
+        lv_obj_remove_flag(hub, LV_OBJ_FLAG_CLICKABLE);
+        date_y = 80; unread_y = 120; hint_y = -90;
+    }
+
+    g_date = make_label(WATCH_FONT_LARGE, 0x9CA3AF);
+    if (kind == 0) lv_obj_align_to(g_date, g_time, LV_ALIGN_OUT_BOTTOM_MID, 0, 18);
+    else lv_obj_align(g_date, LV_ALIGN_CENTER, 0, date_y);
+
+    g_unread = make_label(NULL, 0x22C55E);
+    lv_obj_align(g_unread, LV_ALIGN_CENTER, 0, unread_y);
+
+    g_hint = make_label(WATCH_FONT_SMALL, 0x6B7280);
+    lv_label_set_long_mode(g_hint, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(g_hint, kind == 2 ? 220 : 300);
+    lv_obj_set_style_text_align(g_hint, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_text(g_hint, "Задайте время: откройте «Связь» и подключите приложение на телефоне");
+    lv_obj_align(g_hint, LV_ALIGN_CENTER, 0, hint_y);
+
+    lv_obj_t *up = lv_label_create(g_face);
+    lv_obj_set_style_text_color(up, lv_color_hex(0x4B5563), 0);
+    lv_label_set_text(up, LV_SYMBOL_UP);
+    lv_obj_align(up, LV_ALIGN_BOTTOM_MID, 0, -14);
+}
+
+// ---------- выбор циферблата (долгое нажатие) ----------
+static void picker_close(void)
+{
+    if (g_picker) { lv_obj_delete(g_picker); g_picker = NULL; }
+}
+
+static void picker_bg_cb(lv_event_t *e) { LV_UNUSED(e); picker_close(); }
+
+static void picker_pick_cb(lv_event_t *e)
+{
+    int kind = (int)(intptr_t)lv_event_get_user_data(e);
+    watchface_set_kind(kind);
+}
+
+static void picker_open(void)
+{
+    if (!g_face || g_picker) return;
+    g_picker = lv_obj_create(g_face);
+    lv_obj_remove_style_all(g_picker);
+    lv_obj_set_size(g_picker, lv_pct(100), lv_pct(100));
+    lv_obj_set_style_bg_color(g_picker, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(g_picker, LV_OPA_COVER, 0);
+    lv_obj_remove_flag(g_picker, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(g_picker, LV_OBJ_FLAG_GESTURE_BUBBLE);            // свайп поверх выбора не должен закрывать циферблат
+    lv_obj_add_event_cb(g_picker, picker_bg_cb, LV_EVENT_CLICKED, NULL); // касание мимо кнопок закрывает выбор
+
+    lv_obj_t *ttl = lv_label_create(g_picker);
+    lv_obj_set_style_text_font(ttl, WATCH_FONT_BOLD, 0);
+    lv_obj_set_style_text_color(ttl, lv_color_white(), 0);
+    lv_label_set_text(ttl, "Циферблат");
+    lv_obj_align(ttl, LV_ALIGN_TOP_MID, 0, 70);
+
+    for (int i = 0; i < SETTINGS_FACE_COUNT; i++) {
+        lv_obj_t *b = lv_button_create(g_picker);
+        lv_obj_set_size(b, 300, 64);
+        lv_obj_align(b, LV_ALIGN_TOP_MID, 0, 140 + i * 82);
+        lv_obj_set_style_radius(b, 32, 0);
+        lv_obj_set_style_shadow_width(b, 0, 0);
+        lv_obj_set_style_bg_color(b, lv_color_hex(i == g_kind ? 0x30D158 : 0x19191C), 0);
+        lv_obj_set_style_bg_color(b, lv_color_hex(0x303034), LV_STATE_PRESSED);
+        lv_obj_remove_flag(b, LV_OBJ_FLAG_GESTURE_BUBBLE);
+        lv_obj_add_event_cb(b, picker_pick_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        lv_obj_t *l = lv_label_create(b);
+        lv_obj_set_style_text_color(l, lv_color_white(), 0);
+        lv_label_set_text(l, kind_names[i]);
+        lv_obj_center(l);
+    }
+}
+
+void watchface_set_kind(int kind)
+{
+    if (kind < 0 || kind >= SETTINGS_FACE_COUNT) kind = 0;
+    settings_set_face(kind);
+    if (!g_face) return;
+    picker_close();
+    lv_obj_clean(g_face);                                                // стираем содержимое, сам циферблат и его таймер остаются
+    g_time = g_time2 = g_date = g_unread = g_hint = NULL;
+    build_content(kind);
+    refresh();
+}
 
 void watchface_show(lv_obj_t *launcher)
 {
@@ -113,40 +303,13 @@ void watchface_show(lv_obj_t *launcher)
     lv_obj_set_pos(g_face, 0, 0);
     lv_obj_set_style_bg_color(g_face, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(g_face, LV_OPA_COVER, 0);
+    lv_obj_add_event_cb(g_face, face_event_cb, LV_EVENT_PRESSED, NULL);
     lv_obj_add_event_cb(g_face, face_event_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_event_cb(g_face, face_event_cb, LV_EVENT_LONG_PRESSED, NULL);
     lv_obj_add_event_cb(g_face, face_event_cb, LV_EVENT_GESTURE, NULL);
     lv_obj_add_event_cb(g_face, face_deleted_cb, LV_EVENT_DELETE, NULL);
 
-    g_time = lv_label_create(g_face);
-    lv_obj_set_style_text_font(g_time, WATCH_FONT_TIME, 0);
-    lv_obj_set_style_text_color(g_time, lv_color_white(), 0);
-    lv_label_set_text(g_time, "--:--");
-    lv_obj_align(g_time, LV_ALIGN_CENTER, 0, -50);
-
-    g_date = lv_label_create(g_face);
-    lv_obj_set_style_text_font(g_date, WATCH_FONT_LARGE, 0);
-    lv_obj_set_style_text_color(g_date, lv_color_hex(0x9CA3AF), 0);
-    lv_label_set_text(g_date, "");
-    lv_obj_align_to(g_date, g_time, LV_ALIGN_OUT_BOTTOM_MID, 0, 18);
-
-    g_unread = lv_label_create(g_face);
-    lv_obj_set_style_text_color(g_unread, lv_color_hex(0x22C55E), 0);
-    lv_label_set_text(g_unread, "");
-    lv_obj_align(g_unread, LV_ALIGN_CENTER, 0, 120);
-
-    g_hint = lv_label_create(g_face);
-    lv_obj_set_style_text_font(g_hint, WATCH_FONT_SMALL, 0);
-    lv_obj_set_style_text_color(g_hint, lv_color_hex(0x6B7280), 0);
-    lv_label_set_long_mode(g_hint, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(g_hint, 300);
-    lv_obj_set_style_text_align(g_hint, LV_TEXT_ALIGN_CENTER, 0);
-    lv_label_set_text(g_hint, "Задайте время: откройте «Связь» и подключите приложение на телефоне");
-    lv_obj_align(g_hint, LV_ALIGN_CENTER, 0, 170);
-
-    lv_obj_t *up = lv_label_create(g_face);
-    lv_obj_set_style_text_color(up, lv_color_hex(0x4B5563), 0);
-    lv_label_set_text(up, LV_SYMBOL_UP);
-    lv_obj_align(up, LV_ALIGN_BOTTOM_MID, 0, -14);
+    build_content(settings_face());
 
     g_timer = lv_timer_create(timer_cb, 1000, NULL);
     lv_obj_move_foreground(g_face);

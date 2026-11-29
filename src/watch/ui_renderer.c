@@ -1,5 +1,7 @@
 #include "ui_renderer.h"
 #include "sys_ui.h"
+#include "jpeg_img.h"
+#include "fs.h"
 #include "syscalls.h"
 #include "tables.h"
 #include "ws_style.h"
@@ -8,12 +10,19 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #define MAX_WIDGETS 64   // лимит виджетов на экран
 #define MAX_DEPTH   4    // вложенность row/col
 #define MAX_LIST    12   // пунктов в списке
 
-typedef struct { app_run_t *r; int count; bool over; } bctx_t;
+// Картинки: JPEG из папки приложения. Раскодированные пиксели живут, пока жив виджет (RGB565, 2 байта на точку).
+#define IMG_FILE_MAX   (160u * 1024)         // размер файла
+#define IMG_SRC_MAX    320                   // сторона исходной картинки, точек
+#define IMG_PER_SCREEN 3                     // картинок на экран
+#define IMG_BYTES_MAX  (512u * 1024)         // всего раскодированных пикселей на экран
+
+typedef struct { app_run_t *r; int count; bool over; int imgs; size_t img_bytes; } bctx_t;
 
 static const char *jstr(const cJSON *o, const char *k)
 {
@@ -380,6 +389,65 @@ static void add_math(bctx_t *c, lv_obj_t *parent, const cJSON *n, bool in_row)
 }
 
 
+
+// ---- картинка: src - имя JPEG-файла в папке приложения (без путей), w/h - размер на экране ----
+static void image_free_cb(lv_event_t *e) { jpeg_img_free(lv_event_get_user_data(e)); }
+
+static bool image_name_ok(const char *s)
+{
+    size_t n = s ? strlen(s) : 0;
+    if (n < 5 || n > 40 || s[0] == '.') return false;
+    for (size_t i = 0; i < n; i++) {
+        char ch = s[i];
+        if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-' || ch == '.')) return false;
+    }
+    if (strstr(s, "..")) return false;
+    const char *ext = strrchr(s, '.');
+    return ext && (strcasecmp(ext, ".jpg") == 0 || strcasecmp(ext, ".jpeg") == 0);
+}
+
+static void add_image(bctx_t *c, lv_obj_t *parent, const cJSON *n, bool in_row)
+{
+    LV_UNUSED(in_row);
+    const char *src = jstr(n, "src");
+    if (c->imgs >= IMG_PER_SCREEN || !image_name_ok(src)) return;
+
+    char path[160];
+    snprintf(path, sizeof path, "%s/%s", c->r->app->dir, src);       // только своя папка: имя проверено, слэшей и ".." в нём нет
+    size_t len = 0;
+    uint8_t *d = (uint8_t *)fs_read_file_n(path, IMG_FILE_MAX, &len);
+    if (!d) return;
+    jpeg_img_t *b = jpeg_img_decode(d, len, IMG_SRC_MAX, IMG_SRC_MAX);
+    free(d);
+    if (!b) return;
+    size_t bytes = b->dsc.data_size;
+    if (c->img_bytes + bytes > IMG_BYTES_MAX) { jpeg_img_free(b); return; }
+    c->imgs++;
+    c->img_bytes += bytes;
+
+    int sw = (int)b->dsc.header.w, sh = (int)b->dsc.header.h;
+    const cJSON *jw = cJSON_GetObjectItemCaseSensitive(n, "w"), *jh = cJSON_GetObjectItemCaseSensitive(n, "h");
+    int w = cJSON_IsNumber(jw) ? (int)jw->valuedouble : 0, h = cJSON_IsNumber(jh) ? (int)jh->valuedouble : 0;
+    if (w > 410) w = 410;
+    if (h > 502) h = 502;
+    if (w > 0 && h <= 0) h = (int)((int64_t)w * sh / sw);              // одна сторона задана: вторая по пропорции
+    else if (h > 0 && w <= 0) w = (int)((int64_t)h * sw / sh);
+    else if (w <= 0) { w = sw; h = sh; }
+    if (w < 8) w = 8;
+    if (h < 8) h = 8;
+
+    lv_obj_t *img = lv_image_create(parent);
+    lv_image_set_src(img, &b->dsc);
+    lv_image_set_inner_align(img, LV_IMAGE_ALIGN_STRETCH);
+    lv_obj_set_size(img, w, h);
+    lv_obj_add_event_cb(img, image_free_cb, LV_EVENT_DELETE, b);
+    const cJSON *oc = cJSON_GetObjectItemCaseSensitive(n, "on_click");
+    if (cJSON_IsArray(oc)) {
+        lv_obj_add_flag(img, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(img, action_cb, LV_EVENT_CLICKED, (void *)oc);
+    }
+}
+
 static void add_children(bctx_t *c, lv_obj_t *parent, const cJSON *arr, int depth, bool in_row)
 {
     if (!cJSON_IsArray(arr)) return;
@@ -551,6 +619,9 @@ static void add_widget(bctx_t *c, lv_obj_t *parent, const cJSON *n, int depth, b
             }
         }
 
+    } else if (strcmp(type, "image") == 0) {
+        add_image(c, parent, n, in_row);
+
     } else if (strcmp(type, "spacer") == 0) {
         const cJSON *h = cJSON_GetObjectItemCaseSensitive(n, "h");
         int hh = cJSON_IsNumber(h) ? (int)h->valuedouble : 10;
@@ -587,7 +658,7 @@ lv_obj_t *ui_build_screen(app_run_t *r, const char *name)
     const char *ttl = jstr(sc, "title") ? jstr(sc, "title") : r->app->name;
     lv_obj_t *scr = is_root ? sys_screen_create_root(ttl, back_cb, &body) : sys_screen_create(ttl, back_cb, &body);
 
-    bctx_t c = { r, 0, false };
+    bctx_t c = { r, 0, false, 0, 0 };
     add_children(&c, body, cJSON_GetObjectItemCaseSensitive(sc, "ui"), 1, false);
     return scr;
 }

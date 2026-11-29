@@ -1,0 +1,12 @@
+{
+  "start": "main",
+  "vars": { "n": "0" },
+  "screens": {
+    "main": { "title": "Pics", "ui": [
+      { "type": "image", "src": "logo.jpg", "w": 200 },
+      { "type": "image", "src": "../hello/manifest.json" },
+      { "type": "image", "src": "logo.jpg", "w": 100, "on_click": [ { "do": "add", "var": "n" } ] },
+      { "type": "label", "text": "Нажатий: @n" }
+    ] }
+  }
+}

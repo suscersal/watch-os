@@ -14,6 +14,7 @@ static struct {
     char  ssid[SETTINGS_SSID_MAX], pass[SETTINGS_PASS_MAX];
     bool  notify_on;
     char  notify_code[7];
+    int   face;
 } S = { .tz_auto = true };
 
 static char g_path[96] = "data/settings.json";
@@ -29,6 +30,7 @@ static void save(void)
     cJSON_AddStringToObject(o, "wifi_pass", S.pass);
     cJSON_AddBoolToObject(o, "notify_on", S.notify_on);
     cJSON_AddStringToObject(o, "notify_code", S.notify_code);
+    cJSON_AddNumberToObject(o, "face", S.face);
     char *txt = cJSON_PrintUnformatted(o);
     if (txt) { fs_write_file(g_path, txt, strlen(txt)); free(txt); }
     cJSON_Delete(o);
@@ -71,6 +73,10 @@ void settings_init(const char *data_root)
     copy_str(S.pass, sizeof S.pass, cJSON_GetObjectItemCaseSensitive(o, "wifi_pass"));
     if (cJSON_IsBool(v = cJSON_GetObjectItemCaseSensitive(o, "notify_on"))) S.notify_on = cJSON_IsTrue(v);
     copy_str(S.notify_code, sizeof S.notify_code, cJSON_GetObjectItemCaseSensitive(o, "notify_code"));
+    if (cJSON_IsNumber(v = cJSON_GetObjectItemCaseSensitive(o, "face"))) {
+        int f = (int)v->valuedouble;
+        if (f >= 0 && f < SETTINGS_FACE_COUNT) S.face = f;
+    }
     if (!code_ok(S.notify_code)) { S.notify_code[0] = '\0'; S.notify_on = false; }
     cJSON_Delete(o);
 }
@@ -145,5 +151,15 @@ void settings_set_notify(bool on)
 void settings_notify_regen(void)
 {
     make_code();
+    save();
+}
+
+int settings_face(void) { return S.face; }
+
+void settings_set_face(int kind)
+{
+    if (kind < 0 || kind >= SETTINGS_FACE_COUNT) kind = 0;
+    if (S.face == kind) return;             // не трогаем флеш без нужды
+    S.face = kind;
     save();
 }

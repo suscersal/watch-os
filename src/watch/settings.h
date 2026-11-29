@@ -29,3 +29,8 @@ bool        settings_notify_on(void);
 void        settings_set_notify(bool on);           // при первом включении создаёт код
 const char *settings_notify_code(void);             // 6 цифр или ""
 void        settings_notify_regen(void);            // новый код (старые сопряжения перестают работать)
+
+// Циферблат: 0 - классика (крупные часы:минуты), 1 - два ряда (часы над минутами), 2 - стрелки.
+#define SETTINGS_FACE_COUNT 3
+int  settings_face(void);
+void settings_set_face(int kind);       // вне диапазона - 0
