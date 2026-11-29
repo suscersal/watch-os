@@ -14,6 +14,7 @@
 #include "calc_app.h"
 #include "security_app.h"
 #include "about_app.h"
+#include "update_app.h"
 #include "gallery_app.h"
 #include "files_app.h"
 #include "messages_app.h"
@@ -171,6 +172,7 @@ static void register_system_apps(void)
     reg_app("sys_files",    "Файлы",       "folder",  0xFACC15, GRP_SYSTEM, files_open);
     reg_app("sys_security", "Защита",    "eye",     0x6B7280, GRP_SYSTEM, security_open);
     reg_app("sys_about",    "О часах",     "list",    0x8E8E93, GRP_SYSTEM, about_open);
+    reg_app("sys_update",   "Обновление",  "refresh", 0x22C55E, GRP_SYSTEM, update_open);
     reg_app("sys_install",  "Установка",    "download", 0x0EA5E9, GRP_SYSTEM, installer_open);
 #ifdef WATCH_DIAG_APPS
     reg_app("sys_buttons",  "Кнопки",      "ok",      0x8B5CF6, GRP_SYSTEM, buttons_test_open);

@@ -101,3 +101,43 @@ bool net_phone_host(char *host, size_t n)
     snprintf(host, n, "%s", e && *e ? e : "127.0.0.1");
     return true;
 }
+
+typedef struct { net_chunk_cb cb; void *ud; size_t got, expect; bool cb_fail, over; } dl_t;
+
+static size_t on_dl(char *p, size_t sz, size_t nm, void *ud)
+{
+    dl_t *d = ud;
+    size_t n = sz * nm;
+    if (d->expect && d->got + n > d->expect) { d->over = true; return 0; }
+    if (!d->cb((const uint8_t *)p, n, d->ud)) { d->cb_fail = true; return 0; }
+    d->got += n;
+    return n;
+}
+
+bool net_download(const char *url, size_t expect, net_chunk_cb cb, void *ud, char *err, size_t errn)
+{
+    if (strncmp(url, "http://", 7) != 0 && strncmp(url, "https://", 8) != 0) {
+        snprintf(err, errn, "Link must start with http:// or https://");
+        return false;
+    }
+    CURL *c = curl_easy_init();
+    if (!c) { snprintf(err, errn, "Network init failed"); return false; }
+    dl_t d = { cb, ud, 0, expect, false, false };
+    curl_easy_setopt(c, CURLOPT_URL, url);
+    curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, on_dl);
+    curl_easy_setopt(c, CURLOPT_WRITEDATA, &d);
+    curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(c, CURLOPT_MAXREDIRS, 5L);
+    curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 6L);
+    curl_easy_setopt(c, CURLOPT_LOW_SPEED_LIMIT, 1L);
+    curl_easy_setopt(c, CURLOPT_LOW_SPEED_TIME, 20L);
+    curl_easy_setopt(c, CURLOPT_FAILONERROR, 1L);
+    curl_easy_setopt(c, CURLOPT_USERAGENT, "watch-os/0.1");
+    CURLcode rc = curl_easy_perform(c);
+    curl_easy_cleanup(c);
+    if (d.cb_fail) { snprintf(err, errn, "write failed"); return false; }
+    if (d.over)    { snprintf(err, errn, "File is larger than expected"); return false; }
+    if (rc != CURLE_OK) { snprintf(err, errn, "%s", curl_easy_strerror(rc)); return false; }
+    if (expect && d.got != expect) { snprintf(err, errn, "Download interrupted"); return false; }
+    return true;
+}

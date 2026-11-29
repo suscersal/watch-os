@@ -112,6 +112,15 @@ target_link_libraries(watch_paired_test ${CJSON_LIB} m)
 file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/paired_test_run)
 add_custom_target(paired_test COMMAND $<TARGET_FILE:watch_paired_test> DEPENDS watch_paired_test WORKING_DIRECTORY ${CMAKE_BINARY_DIR}/paired_test_run VERBATIM)
 
+# Обновление прошивки с GitHub (update.c): разбор релиза, сравнение версий, установка с заглушками сети и OTA. С ASan/UBSan:
+#   cmake --build build --target update_test
+add_executable(watch_update_test EXCLUDE_FROM_ALL tests/update_test.c src/watch/update.c src/watch/ota.c src/watch/sha256.c ${CJSON_SRC})
+target_compile_options(watch_update_test PRIVATE -g -Wall -Wextra -fsanitize=address,undefined)
+target_link_options(watch_update_test PRIVATE -fsanitize=address,undefined)
+target_include_directories(watch_update_test PRIVATE ${PROJECT_SOURCE_DIR}/src ${CJSON_INC})
+target_link_libraries(watch_update_test ${CJSON_LIB} m)
+add_custom_target(update_test COMMAND watch_update_test DEPENDS watch_update_test VERBATIM)
+
 # Рукопожатие с постоянным токеном (sync_rx.c + paired.c, остальное заглушки), с AddressSanitizer/UBSan:
 #   cmake --build build --target pairing_rx_test
 add_executable(watch_pairing_rx_test EXCLUDE_FROM_ALL tests/pairing_rx_test.c src/watch/ota.c src/watch/sync_rx.c src/watch/paired.c src/watch/fs_posix.c src/watch/sha256.c src/watch/crc32.c ${CJSON_SRC})

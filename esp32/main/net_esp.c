@@ -129,3 +129,49 @@ bool net_phone_host(char *host, size_t n)
     snprintf(host, n, IPSTR, IP2STR(&ip.gw));
     return true;
 }
+
+// ---------- потоковая загрузка (обновление прошивки) ----------
+typedef struct { net_chunk_cb cb; void *ud; size_t got, expect; bool cb_fail, over; } dl_t;
+
+static esp_err_t on_dl_event(esp_http_client_event_t *evt)
+{
+    dl_t *d = evt->user_data;
+    if (evt->event_id != HTTP_EVENT_ON_DATA || evt->data_len <= 0 || d->cb_fail || d->over) return ESP_OK;
+    if (esp_http_client_get_status_code(evt->client) != 200) return ESP_OK;       // тела редиректов и ошибок не нужны
+    size_t n = (size_t)evt->data_len;
+    if (d->expect && d->got + n > d->expect) { d->over = true; return ESP_OK; }
+    if (!d->cb(evt->data, n, d->ud)) { d->cb_fail = true; return ESP_OK; }
+    d->got += n;
+    return ESP_OK;
+}
+
+bool net_download(const char *url, size_t expect, net_chunk_cb cb, void *ud, char *err, size_t errn)
+{
+    if (strncmp(url, "https://", 8) != 0) { snprintf(err, errn, "Link must start with https://"); return false; }
+    if (!wifi_is_connected() && !wifi_wait_connected(4000)) { snprintf(err, errn, "No Wi-Fi connection"); return false; }
+
+    dl_t d = { cb, ud, 0, expect, false, false };
+    esp_http_client_config_t cfg = {
+        .url = url,
+        .event_handler = on_dl_event,
+        .user_data = &d,
+        .timeout_ms = 20000,
+        .max_redirection_count = 5,
+        .user_agent = "watch-os/0.1",
+        .crt_bundle_attach = esp_crt_bundle_attach,
+        .buffer_size = 4096,                          // кусок чтения = кусок для записи во флеш
+        .buffer_size_tx = 1024,
+    };
+    esp_http_client_handle_t c = esp_http_client_init(&cfg);
+    if (!c) { snprintf(err, errn, "Network init failed"); return false; }
+    esp_err_t e = esp_http_client_perform(c);
+    int status = esp_http_client_get_status_code(c);
+    esp_http_client_cleanup(c);
+
+    if (d.cb_fail) { snprintf(err, errn, "write failed"); return false; }
+    if (d.over)    { snprintf(err, errn, "File is larger than expected"); return false; }
+    if (e != ESP_OK) { snprintf(err, errn, "%s", esp_err_to_name(e)); return false; }
+    if (status != 200) { snprintf(err, errn, "HTTP %d", status); return false; }
+    if (expect && d.got != expect) { snprintf(err, errn, "Download interrupted"); return false; }
+    return true;
+}
