@@ -130,9 +130,8 @@ static bool hw_play_start(const char *path, uint32_t start_ms)
 
 static void hw_set_volume(int pct)
 {
-    // Apply the volume when the speaker is opened in hw_play_start().
-    // Changing it on an active codec can leave the I2S output muted.
     s_vol = pct;
+    if (s_play_alive) esp_codec_dev_set_out_vol(s_spk, pct);   // на закрытом устройстве не нужно: громкость ставится при открытии
 }
 
 // ---------- запись ----------
