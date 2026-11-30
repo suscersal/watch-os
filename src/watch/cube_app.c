@@ -158,14 +158,14 @@ static void axes_text(void)
 {
     int c = tilt_cfg();
     char b[64];
-    snprintf(b, sizeof b, "Оси X%c Y%c (нажмите: сменить)", (c & 1) ? '-' : '+', (c & 2) ? '-' : '+');
+    snprintf(b, sizeof b, "Оси X%c Y%c Z%c (нажмите)", (c & 1) ? '-' : '+', (c & 2) ? '-' : '+', (c & 4) ? '-' : '+');
     lv_label_set_text(axes, b);
 }
 
 static void axes_cb(lv_event_t *e)
 {
     LV_UNUSED(e);
-    tilt_set_cfg((tilt_cfg() + 1) & 3);                        // перебор знаков осей датчика, пока плита не двигается как рука
+    tilt_set_cfg((tilt_cfg() + 1) & 7);                        // перебор знаков осей датчика, пока плита не двигается как рука
     axes_text();
 }
 

@@ -7,7 +7,7 @@
 
 typedef struct { float x, y, z; } tilt_t;     // направление «вверх» в системе часов, g (в покое |v| около 1)
 
-int  tilt_cfg(void);                           // бит 0 - X инвертирован, бит 1 - Y инвертирован
+int  tilt_cfg(void);                           // бит 0 - X, бит 1 - Y, бит 2 - Z инвертированы
 void tilt_set_cfg(int cfg);
 void tilt_start(void);                        // включить акселерометр, сбросить фильтр (вызывать парно с tilt_stop)
 void tilt_stop(void);
