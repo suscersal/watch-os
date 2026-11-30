@@ -7,6 +7,10 @@ on:
     paths:
       - 'esp32/**'
       - 'src/**'
+      # Ресурсы попадают в storage.bin; их изменение тоже должно запускать сборку и публикацию релиза.
+      - 'assets/blob/**'
+      - 'packages/**'
+      - 'tools/**'
       - 'lv_conf.h'
       - '.github/workflows/esp32.yml'
   workflow_dispatch:
