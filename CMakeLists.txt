@@ -158,3 +158,11 @@ target_compile_options(watch_portal_test PRIVATE -g -Wall -Wextra -fsanitize=add
 target_link_options(watch_portal_test PRIVATE -fsanitize=address,undefined)
 target_link_libraries(watch_portal_test CURL::libcurl)
 add_custom_target(portal_test COMMAND python3 ${PROJECT_SOURCE_DIR}/tests/portal_mock.py test $<TARGET_FILE:watch_portal_test> DEPENDS watch_portal_test VERBATIM)
+
+# Логика игры 2048 (game2048.c): без LVGL, с AddressSanitizer/UBSan:
+#   cmake --build build --target game2048_test
+add_executable(watch_game2048_test EXCLUDE_FROM_ALL tests/game2048_test.c src/watch/game2048.c)
+target_compile_options(watch_game2048_test PRIVATE -g -Wall -Wextra -fsanitize=address,undefined)
+target_link_options(watch_game2048_test PRIVATE -fsanitize=address,undefined)
+target_include_directories(watch_game2048_test PRIVATE ${PROJECT_SOURCE_DIR}/src)
+add_custom_target(game2048_test COMMAND watch_game2048_test DEPENDS watch_game2048_test VERBATIM)

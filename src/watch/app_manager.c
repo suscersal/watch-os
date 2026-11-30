@@ -12,6 +12,7 @@
 #include "stopwatch_app.h"
 #include "alarm_app.h"
 #include "calc_app.h"
+#include "game2048_app.h"
 #include "security_app.h"
 #include "about_app.h"
 #include "clock_app.h"
@@ -158,6 +159,7 @@ static void register_system_apps(void)
     reg_app("sys_gallery",  "Галерея",     "image",   0xF97316, NULL, gallery_open);
     reg_app("sys_music",    "Музыка",      "audio",   0xFF4D6D, NULL, music_open);
     reg_app("sys_clock",    "Часы",        "timer",   0xFF9F0A, NULL, clock_open);   // будильник, секундомер и таймер - вкладками
+    reg_app("sys_2048",     "2048",        "play",    0xB8860B, NULL, game2048_open);   // игра без таймеров и анимаций (см. game2048_app.c)
 
     reg_folder(GRP_TOOLS, "Инструменты", 0xFF9F0A);
     reg_app("sys_calc",     "Калькулятор", "calc",    0xFF9F0A, GRP_TOOLS, calc_open);
