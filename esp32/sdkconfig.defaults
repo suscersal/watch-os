@@ -41,6 +41,12 @@ CONFIG_IDF_EXPERIMENTAL_FEATURES=y
 
 # HTTPS: набор корневых сертификатов (esp_crt_bundle)
 CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
+# TLS по умолчанию берёт память только во внутренней RAM (два буфера по 16 КБ + рукопожатие), а её после старта Wi-Fi почти нет
+# (см. выше). Из-за этого обновление с GitHub падало по нехватке памяти. Теперь буферы TLS - в PSRAM, и выделяются
+# по размеру записи, а не по максимуму; данные настройки после рукопожатия освобождаются.
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
+CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
+CONFIG_MBEDTLS_DYNAMIC_FREE_CONFIG_DATA=y
 
 # LVGL (Kconfig вместо lv_conf.h)
 CONFIG_LV_USE_CLIB_MALLOC=y

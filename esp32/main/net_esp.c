@@ -6,6 +6,7 @@
 #include <strings.h>
 #include "esp_crt_bundle.h"
 #include "esp_err.h"
+#include "esp_heap_caps.h"
 #include "esp_http_client.h"
 #include "esp_netif.h"
 #include "wifi.h"
@@ -278,7 +279,12 @@ bool net_download(const char *url, size_t expect, net_chunk_cb cb, void *ud, cha
 
     if (d.cb_fail) { snprintf(err, errn, "write failed"); return false; }
     if (d.over)    { snprintf(err, errn, "File is larger than expected"); return false; }
-    if (e != ESP_OK) { snprintf(err, errn, "%s", esp_err_to_name(e)); return false; }
+    if (e != ESP_OK) {                                 // в хвосте - сколько памяти было: помогает отличить нехватку RAM от обрыва сети
+        snprintf(err, errn, "%s (RAM %uK, PSRAM %uK)", esp_err_to_name(e),
+                 (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024),
+                 (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) / 1024));
+        return false;
+    }
     if (status != 200) { snprintf(err, errn, "HTTP %d", status); return false; }
     if (expect && d.got != expect) { snprintf(err, errn, "Download interrupted"); return false; }
     return true;
