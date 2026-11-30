@@ -1,7 +1,7 @@
 // cube_app.c - «Куб»: плита (прямоугольный параллелепипед размером с часы) с освещением и перспективой.
 // Ориентация берётся из акселерометра: плита всегда лежит горизонтально «в мире», поэтому на экране она наклоняется,
 // когда наклоняешь руку. Палец крутит её вокруг своей оси (с инерцией), долгое нажатие сбрасывает поворот.
-// Калибровка нуля (подпись внизу): часы плашмя экраном вверх -> нажать, ~1 с не двигать; смещение хранится в tilt.c.
+// Калибровка осей (подпись внизу): две позы (плашмя экраном вверх, затем стоймя верхом экрана вверх), см. tilt.h.
 // Рисуем сами в LV_EVENT_DRAW_MAIN (треугольники + линии): буфера под картинку не нужно. Отсечение нелицевых граней
 // по нормали, поэтому сортировка не нужна (тело выпуклое). Выход: свайп вправо мимо плиты или полоска «домой».
 #include "cube_app.h"
@@ -140,24 +140,30 @@ static void calib_text(void)
 {
     tilt_cal_state_t st = tilt_calib_state();
     g_cal_shown = st;
-    char b[64];
+    char b[96];
     switch (st) {
-    case TILT_CAL_RUN:      snprintf(b, sizeof b, "Калибровка %d%%: не двигайте", tilt_calib_percent()); break;
-    case TILT_CAL_MOVED:    snprintf(b, sizeof b, "Часы двигались. Повторить?"); break;
-    case TILT_CAL_NOT_FLAT: snprintf(b, sizeof b, "Положите ровно экраном вверх"); break;
-    default:                snprintf(b, sizeof b, tilt_calibrated() ? "Калибровка: готово (сброс - удержание)"
-                                                                    : "Калибровка (нажмите)"); break;
+    case TILT_CAL_WAIT_FLAT:    snprintf(b, sizeof b, "1/2: положите ровно экраном вверх (%d)", tilt_calib_wait_s()); break;
+    case TILT_CAL_READ_FLAT:    snprintf(b, sizeof b, "1/2: замер %d%%, не двигайте", tilt_calib_percent()); break;
+    case TILT_CAL_WAIT_UPRIGHT: snprintf(b, sizeof b, "2/2: поставьте стоймя, верх экрана вверх (%d)", tilt_calib_wait_s()); break;
+    case TILT_CAL_READ_UPRIGHT: snprintf(b, sizeof b, "2/2: замер %d%%, не двигайте", tilt_calib_percent()); break;
+    case TILT_CAL_MOVED:        snprintf(b, sizeof b, "Часы двигались. Нажмите, чтобы повторить"); break;
+    case TILT_CAL_NOT_FLAT:     snprintf(b, sizeof b, "Шаг 1: нужно ровно экраном вверх. Повторить"); break;
+    case TILT_CAL_NOT_UPRIGHT:  snprintf(b, sizeof b, "Шаг 2: нужно стоймя, верх вверх. Повторить"); break;
+    default:                    snprintf(b, sizeof b, tilt_calibrated() ? "Оси откалиброваны (сброс - удержание)"
+                                                                        : "Калибровка осей (нажмите)"); break;
     }
     lv_label_set_text(calib, b);
-    lv_obj_set_style_text_color(calib, lv_color_hex(st == TILT_CAL_MOVED || st == TILT_CAL_NOT_FLAT ? 0xFF453A : 0x0A84FF), 0);
+    bool bad = st == TILT_CAL_MOVED || st == TILT_CAL_NOT_FLAT || st == TILT_CAL_NOT_UPRIGHT;
+    lv_obj_set_style_text_color(calib, lv_color_hex(bad ? 0xFF453A : 0x0A84FF), 0);
 }
 
 static void calib_cb(lv_event_t *e)
 {
     if (lv_event_get_code(e) == LV_EVENT_CLICKED) {
-        if (tilt_calib_state() != TILT_CAL_RUN) tilt_calib_start();   // часы должны лежать плашмя экраном вверх
+        if (tilt_calib_busy()) tilt_calib_cancel();            // повторное нажатие во время калибровки отменяет её
+        else tilt_calib_start();
     } else if (lv_event_get_code(e) == LV_EVENT_LONG_PRESSED) {
-        tilt_calib_reset();
+        tilt_calib_reset();                                    // вернуться к ручному выбору знаков осей
     }
     calib_text();
 }
@@ -167,7 +173,7 @@ static void tick_cb(lv_timer_t *t)
     LV_UNUSED(t);
     if (!scr) return;
     tilt_update(&g_tilt);
-    if (tilt_calib_state() != g_cal_shown || tilt_calib_state() == TILT_CAL_RUN) calib_text();
+    if (tilt_calib_state() != g_cal_shown || (tilt_calib_busy() && g_info_n % 4 == 0)) calib_text();   // отсчёт и проценты: не на каждом кадре
     if (!g_drag && fabsf(g_yaw_v) > 0.0005f) { g_yaw += g_yaw_v; g_yaw_v *= 0.93f; }   // инерция
     else if (!g_drag) g_yaw_v = 0;
     if (g_yaw > PI_F) g_yaw -= 2 * PI_F; else if (g_yaw < -PI_F) g_yaw += 2 * PI_F;
