@@ -90,3 +90,5 @@ jobs:
             esp32/build/storage.bin
             esp32/build/watch_os.elf
             esp32/build/backtrace-decoded.txt
+            # Individual allowlisted files let the watch update built-in resources without reflashing storage.bin.
+            assets/blob/*
