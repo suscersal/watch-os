@@ -27,7 +27,11 @@
 #define SYNC_AUDIO_MAX_BYTES (24u * 1024 * 1024)
 #define SYNC_T_FW_BEGIN      0x40     // обновление прошивки: size u32, crc32 u32 (от всего образа .bin). Только в сеансе по одноразовому коду с экрана Sync
 #define SYNC_T_FW_DATA       0x41     // сырые байты образа, куски до 16384; пишутся сразу в неактивный OTA-слот
-#define SYNC_T_FW_END        0x42     // проверка размера, crc32 и образа; при успехе OK и перезагрузка через ~2 с
+#define SYNC_T_FW_END        0x42
+#define SYNC_T_RESOURCE_BEGIN 0x50     // id u8, size u32, crc32 u32; allowlisted assets/blob only
+#define SYNC_T_RESOURCE_DATA  0x51
+#define SYNC_T_RESOURCE_END   0x52
+#define SYNC_RESOURCE_MAX_BYTES (4u * 1024 * 1024)     // проверка размера, crc32 и образа; при успехе OK и перезагрузка через ~2 с
 #define SYNC_FW_MAX_BYTES    (4u * 1024 * 1024)   // размер OTA-слота (esp32/partitions.csv)
 #define SYNC_FW_MIN_BYTES    (64u * 1024)
 #define SYNC_FW_MIN_BATTERY  30       // % заряда, ниже которого прошивку не принимают без зарядки
