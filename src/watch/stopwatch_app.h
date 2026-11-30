@@ -5,7 +5,9 @@
 #include <stdint.h>
 #include "lvgl_inc.h"
 
-void stopwatch_open(lv_obj_t *launcher);
+// Экран - вкладка приложения «Часы» (clock_app.h); эти две функции вызывает только оно.
+void stopwatch_tab_build(lv_obj_t *content, lv_obj_t *hub_scr);
+void stopwatch_tab_destroy(void);
 
 bool     stopwatch_running(void);
 uint32_t stopwatch_elapsed_ms(void);

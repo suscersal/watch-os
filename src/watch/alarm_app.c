@@ -233,7 +233,7 @@ bool alarm_any_active(void)
 }
 
 // ---------- список ----------
-static lv_obj_t *g_launcher, *scr, *list_body;
+static lv_obj_t *scr, *list_body;          // scr - экран «Часы», на который возвращается редактор
 static void editor_open(int idx);
 
 static void card_cb(lv_event_t *e) { editor_open((int)(uintptr_t)lv_event_get_user_data(e)); }
@@ -294,13 +294,6 @@ static void list_rebuild(void)
         lv_obj_center(l);
         lv_obj_add_event_cb(b, add_cb, LV_EVENT_CLICKED, NULL);
     }
-}
-
-static void exit_cb(lv_event_t *e)
-{
-    LV_UNUSED(e);
-    scr = list_body = NULL;
-    lv_screen_load_anim(g_launcher, sys_exit_anim(), 200, 0, true);
 }
 
 // ---------- редактор ----------
@@ -497,15 +490,18 @@ static void editor_open(int idx)
     lv_screen_load_anim(ed_scr, LV_SCREEN_LOAD_ANIM_MOVE_LEFT, 200, 0, false);   // экран списка остаётся
 }
 
-void alarm_open(lv_obj_t *launcher)
+// Вкладка «Будильник» экрана «Часы» (clock_app.c): список строится прямо в content.
+void alarm_tab_build(lv_obj_t *content, lv_obj_t *hub_scr)
 {
     if (!g_loaded) alarm_init("data");
-    g_launcher = launcher;
-    lv_obj_t *body;
-    scr = sys_screen_create_root("Будильник", exit_cb, &body);
-    list_body = body;
-    lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(body, 10, 0);
+    scr = hub_scr;
+    list_body = content;
+    lv_obj_set_flex_flow(content, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(content, 10, 0);
+    lv_obj_set_style_pad_left(content, 20, 0);
+    lv_obj_set_style_pad_right(content, 20, 0);
+    lv_obj_set_scroll_dir(content, LV_DIR_VER);
     list_rebuild();
-    lv_screen_load_anim(scr, LV_SCREEN_LOAD_ANIM_MOVE_LEFT, 200, 0, false);
 }
+
+void alarm_tab_destroy(void) { scr = list_body = NULL; }

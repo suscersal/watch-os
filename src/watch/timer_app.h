@@ -4,7 +4,10 @@
 #include <stdint.h>
 #include "lvgl_inc.h"
 
-void timer_open(lv_obj_t *launcher);
+// Экран - вкладка приложения «Часы» (clock_app.h); эти две функции вызывает только оно.
+// right - надпись справа в шапке: таймер показывает в ней длительность и открывает по нажатию выбор времени.
+void timer_tab_build(lv_obj_t *content, lv_obj_t *hub_scr, lv_obj_t *right);
+void timer_tab_destroy(void);
 
 typedef enum { TIMER_IDLE, TIMER_RUNNING, TIMER_PAUSED, TIMER_DONE } timer_state_t;
 

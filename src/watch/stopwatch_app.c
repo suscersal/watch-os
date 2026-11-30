@@ -16,7 +16,7 @@ static struct { bool run; uint32_t base_ms, t0; } S;       // base - накоп�
 static uint32_t g_lap_total[LAP_MAX];                      // время секундомера в момент каждого круга
 static int      g_nlaps;
 
-static lv_obj_t *g_launcher, *scr, *time_lbl, *btn_left, *left_lbl, *btn_main, *main_lbl, *lap_list;
+static lv_obj_t *scr, *time_lbl, *btn_left, *left_lbl, *btn_main, *main_lbl, *lap_list;
 static lv_timer_t *tick;
 
 static uint32_t elapsed(void)
@@ -147,14 +147,6 @@ static void left_cb(lv_event_t *e)
     refresh();
 }
 
-static void exit_cb(lv_event_t *e)
-{
-    LV_UNUSED(e);
-    if (tick) { lv_timer_delete(tick); tick = NULL; }
-    scr = lap_list = NULL;
-    lv_screen_load_anim(g_launcher, sys_exit_anim(), 200, 0, true);
-}
-
 static lv_obj_t *pill(lv_obj_t *body, int x, int w, uint32_t bg, uint32_t fg, lv_event_cb_t cb, lv_obj_t **text_out)
 {
     lv_obj_t *b = lv_button_create(body);
@@ -174,11 +166,10 @@ static lv_obj_t *pill(lv_obj_t *body, int x, int w, uint32_t bg, uint32_t fg, lv
     return b;
 }
 
-void stopwatch_open(lv_obj_t *launcher)
+// Вкладка «Секундомер» экрана «Часы» (clock_app.c): body - область над панелью вкладок.
+void stopwatch_tab_build(lv_obj_t *body, lv_obj_t *hub_scr)
 {
-    g_launcher = launcher;
-    lv_obj_t *body;
-    scr = sys_screen_create_root("Секундомер", exit_cb, &body);
+    scr = hub_scr;
     lv_obj_remove_flag(body, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_layout(body, LV_LAYOUT_NONE);
     lv_obj_set_style_pad_all(body, 0, 0);
@@ -195,7 +186,7 @@ void stopwatch_open(lv_obj_t *launcher)
 
     lap_list = lv_obj_create(body);
     lv_obj_remove_style_all(lap_list);
-    lv_obj_set_size(lap_list, W - 60, 190);
+    lv_obj_set_size(lap_list, W - 60, 140);       // выше панели вкладок
     lv_obj_set_pos(lap_list, 30, 200);
     lv_obj_set_flex_flow(lap_list, LV_FLEX_FLOW_COLUMN);
     lv_obj_add_flag(lap_list, LV_OBJ_FLAG_SCROLLABLE);
@@ -205,7 +196,12 @@ void stopwatch_open(lv_obj_t *launcher)
     if (!S.run) lv_timer_pause(tick);                       // стоит - экран не перерисовываем
     rebuild_laps();
     refresh();
-    lv_screen_load_anim(scr, LV_SCREEN_LOAD_ANIM_MOVE_LEFT, 200, 0, false);
+}
+
+void stopwatch_tab_destroy(void)
+{
+    if (tick) { lv_timer_delete(tick); tick = NULL; }
+    scr = lap_list = NULL;
 }
 
 // ---------- управление извне (строка состояния) ----------

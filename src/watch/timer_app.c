@@ -28,7 +28,7 @@ static uint32_t g_total_ms = DEF_MS;
 // remain_ms - сколько оставалось в момент t0 (для T_RUN); для остальных состояний - текущий остаток
 static struct { tstate_t st; uint32_t remain_ms, t0; } T;
 
-static lv_obj_t *g_launcher, *scr, *frame, *right_lbl, *cap_lbl, *time_lbl, *status_lbl, *btn_reset, *btn_main, *main_lbl;
+static lv_obj_t *scr, *frame, *right_lbl, *cap_lbl, *time_lbl, *status_lbl, *btn_reset, *btn_main, *main_lbl;
 static lv_timer_t *tick;      // обновляет экран, пока приложение открыто
 static lv_timer_t *bg;        // следит за концом отсчёта, даже когда приложение закрыто
 static void       (*g_change_cb)(void);
@@ -336,14 +336,6 @@ static void duration_cb(lv_event_t *e)          // нажатие на врем�
     picker_open();
 }
 
-static void exit_cb(lv_event_t *e)
-{
-    LV_UNUSED(e);
-    if (tick) { lv_timer_delete(tick); tick = NULL; }
-    scr = NULL;
-    lv_screen_load_anim(g_launcher, sys_exit_anim(), 200, 0, true);
-}
-
 static lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font, uint32_t color, int y, int w)
 {
     lv_obj_t *l = lv_label_create(parent);
@@ -360,7 +352,7 @@ static lv_obj_t *pill(lv_obj_t *body, int x, int w, uint32_t bg, uint32_t fg, lv
 {
     lv_obj_t *b = lv_button_create(body);
     lv_obj_set_size(b, w, 65);
-    lv_obj_set_pos(b, x, 285);
+    lv_obj_set_pos(b, x, 275);
     lv_obj_set_style_radius(b, 33, 0);
     lv_obj_set_style_shadow_width(b, 0, 0);
     lv_obj_set_style_bg_color(b, lv_color_hex(bg), 0);
@@ -375,9 +367,9 @@ static lv_obj_t *pill(lv_obj_t *body, int x, int w, uint32_t bg, uint32_t fg, lv
     return b;
 }
 
-void timer_open(lv_obj_t *launcher)
+// Вкладка «Таймер» экрана «Часы» (clock_app.c): right - надпись справа в шапке (длительность, по нажатию - выбор).
+void timer_tab_build(lv_obj_t *body, lv_obj_t *hub_scr, lv_obj_t *right)
 {
-    g_launcher = launcher;
     build_path();
     if (!g_inited) {                     // первый запуск; дальше идущий или готовый таймер не трогаем
         g_inited = true;
@@ -386,8 +378,8 @@ void timer_open(lv_obj_t *launcher)
         T.remain_ms = total_ms();
     }
 
-    lv_obj_t *body;
-    scr = sys_screen_create_root_text("Таймер", exit_cb, &body, "", &right_lbl);
+    scr = hub_scr;
+    right_lbl = right;
     lv_obj_remove_flag(body, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_layout(body, LV_LAYOUT_NONE);
     lv_obj_set_style_pad_all(body, 0, 0);
@@ -404,7 +396,6 @@ void timer_open(lv_obj_t *launcher)
     status_lbl = label(body, "", WATCH_FONT_BODY, 0xA4A5AA, 213, 340);
     btn_reset = pill(body, 39, 112, WS_FILL, 0xFFFFFF, reset_cb, NULL);
     btn_main  = pill(body, 163, 206, ORANGE, 0x000000, main_cb, &main_lbl);
-    label(body, "Прогресс — по рамке экрана", WATCH_FONT_SMALL, 0x7B7C80, 385, 360);
 
     // рамка поверх всего: дорожка серая, прогресс рисуется поверх
     frame = lv_obj_create(scr);
@@ -421,7 +412,19 @@ void timer_open(lv_obj_t *launcher)
 
     tick = lv_timer_create(tick_cb, 100, NULL);
     refresh();
-    lv_screen_load_anim(scr, LV_SCREEN_LOAD_ANIM_MOVE_LEFT, 200, 0, false);
+}
+
+void timer_tab_destroy(void)
+{
+    if (tick) { lv_timer_delete(tick); tick = NULL; }
+    if (right_lbl) {                                       // надпись принадлежит шапке «Часов»: отдаём чистой
+        lv_obj_remove_event_cb(right_lbl, duration_cb);
+        lv_obj_remove_flag(right_lbl, LV_OBJ_FLAG_CLICKABLE);
+        lv_label_set_text(right_lbl, "");
+    }
+    if (frame) lv_obj_delete(frame);
+    frame = right_lbl = NULL;
+    scr = NULL;
 }
 
 // ---------- управление извне ----------

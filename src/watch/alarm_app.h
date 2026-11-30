@@ -6,5 +6,7 @@
 #include "lvgl_inc.h"
 
 void alarm_init(const char *data_root);   // один раз при старте, после clock_init/lv_init: читает файл и запускает проверку
-void alarm_open(lv_obj_t *launcher);
+// Экран - вкладка приложения «Часы» (clock_app.h); эти две функции вызывает только оно.
+void alarm_tab_build(lv_obj_t *content, lv_obj_t *hub_scr);
+void alarm_tab_destroy(void);
 bool alarm_any_active(void);               // есть включённый будильник или отложенный звонок (для значка в строке состояния)
