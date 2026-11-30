@@ -56,6 +56,7 @@ static const char   *g_why = "";          // почему sync_rx_feed()/on_fram
 static char          g_notify_code[SYNC_CODE_LEN + 1];
 static sync_event_cb g_cb;
 static void         *g_cb_ud;
+static void resource_reset(bool remove_tmp);
 
 void sync_rx_set_notify_code(const char *code)
 {
