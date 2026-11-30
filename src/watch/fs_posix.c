@@ -59,6 +59,7 @@ bool fs_write_file(const char *path, const char *data, size_t n)
 }
 
 bool fs_remove(const char *path) { return remove(path) == 0; }
+bool fs_rename(const char *from, const char *to) { return rename(from, to) == 0; }
 
 bool fs_append_file(const char *path, const void *data, size_t n)
 {
