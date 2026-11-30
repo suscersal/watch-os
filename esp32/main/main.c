@@ -18,6 +18,7 @@
 #include "pm_esp.h"
 #include "ota_esp.h"
 #include "ntp_esp.h"
+#include "time_http.h"
 #include "watch/clock.h"
 #include "watch/power.h"
 #include "watch/settings.h"
@@ -166,4 +167,5 @@ void app_main(void)
         bsp_display_unlock();
     }
     ntp_esp_start();                    // после clock_init: сверка времени по сети, как только есть IP
+    time_http_start();                  // время и часовой пояс по HTTP от сервера (без телефона); после ntp_esp_start
 }

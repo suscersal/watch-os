@@ -116,4 +116,28 @@ menu "watch-os"
         default 60
         range 5 1440
 
+    config WATCH_TIME_HTTP
+        bool "Синхронизация времени и часового пояса по HTTP (запрос к серверу)"
+        default y
+        help
+            Часы сами спрашивают сервер времени по HTTP(S), без телефона и без приложения. Ответ даёт UTC и пояс по IP
+            (с учётом летнего времени), поэтому пояс в режиме "auto" выставляется сам. Время ставится только если SNTP
+            не успел (UDP 123 часто закрыт в сетях с порталом); пояс обновляется всегда.
+
+    config WATCH_TIME_HTTP_URL
+        string "Адрес сервера времени"
+        depends on WATCH_TIME_HTTP
+        default "https://worldtimeapi.org/api/ip"
+        help
+            Ответ - JSON с полями unixtime (секунды UTC) и utc_offset ("+03:00"), как у worldtimeapi.org. Можно указать
+            свой сервер с тем же форматом.
+
+    config WATCH_TIME_HTTP_INTERVAL_MIN
+        int "Период обновления пояса, минут"
+        depends on WATCH_TIME_HTTP
+        default 360
+        range 10 1440
+        help
+            Раз в этот срок пояс сверяется заново (переход на летнее время, поездка). При неудаче повтор через 1-5 минут.
+
 endmenu

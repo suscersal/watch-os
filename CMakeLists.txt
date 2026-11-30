@@ -102,6 +102,15 @@ target_compile_options(watch_colorcode_test PRIVATE -g -Wall -Wextra -fsanitize=
 target_link_options(watch_colorcode_test PRIVATE -fsanitize=address,undefined)
 add_custom_target(colorcode_test COMMAND watch_colorcode_test DEPENDS watch_colorcode_test VERBATIM)
 
+# Разбор ответа сервера времени (синхронизация по HTTP на часах): без LVGL, с AddressSanitizer/UBSan:
+#   cmake --build build --target timesync_test
+add_executable(watch_timesync_test EXCLUDE_FROM_ALL tests/timesync_parse_test.c src/watch/timesync_parse.c ${CJSON_SRC})
+target_compile_options(watch_timesync_test PRIVATE -g -Wall -Wextra -fsanitize=address,undefined)
+target_link_options(watch_timesync_test PRIVATE -fsanitize=address,undefined)
+target_include_directories(watch_timesync_test PRIVATE ${PROJECT_SOURCE_DIR}/src ${CJSON_INC})
+target_link_libraries(watch_timesync_test ${CJSON_LIB} m)
+add_custom_target(timesync_test COMMAND watch_timesync_test DEPENDS watch_timesync_test VERBATIM)
+
 # Постоянные токены сопряжения (paired.c): без LVGL, с AddressSanitizer/UBSan. Тест пишет paired_dir/ в текущей папке:
 #   cmake --build build --target paired_test
 add_executable(watch_paired_test EXCLUDE_FROM_ALL tests/paired_test.c src/watch/paired.c src/watch/fs_posix.c src/watch/sha256.c ${CJSON_SRC})
