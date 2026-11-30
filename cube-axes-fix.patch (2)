@@ -1,0 +1,200 @@
+diff --git a/README.md b/README.md
+index fed45c4..309d81e 100644
+--- a/README.md
++++ b/README.md
+@@ -101,8 +101,8 @@ lvgl/                 submodule
+ 
+ ## Параллакс и «Куб» (наклон руки)
+ 
+-- Циферблат **Параллакс** (долгое нажатие на циферблат -> выбор): цифры, их тень и два пятна света лежат на разной глубине и смещаются от наклона руки. Работает по акселерометру без гироскопа, ~15 кадров/с, опрос идёт только пока циферблат на экране. Если на плате смещение в обратную сторону, поменяйте `PAR_SIGN_X/Y` в `src/watch/watchface.c`.
+-- Приложение **Куб** (папка «Система»): 3D-плита размером с часы с освещением и перспективой. Она висит «в мире» и наклоняется, когда наклоняешь руку; палец крутит её с инерцией, долгое нажатие сбрасывает поворот. Знаки осей: `SIGN_X/Y` в `src/watch/cube_app.c`.
++- Циферблат **Параллакс** (долгое нажатие на циферблат -> выбор): цифры, их тень и два пятна света лежат на разной глубине и смещаются от наклона руки. Работает по акселерометру без гироскопа, ~15 кадров/с, опрос идёт только пока циферблат на экране. Знаки осей датчика общие для обоих экранов (`tilt_set_cfg`).
++- Приложение **Куб** (папка «Система»): 3D-плита размером с часы с освещением и перспективой. Она висит «в мире» и наклоняется, когда наклоняешь руку; палец крутит её с инерцией, долгое нажатие сбрасывает поворот. Нажатие на синюю подпись «Оси X+ Y+» перебирает знаки осей, пока плита не повторяет руку.
+ - Общий слой наклона: `src/watch/tilt.c`, включение только акселерометра: `imu_acc_enable()` (на плате `esp32/main/imu_esp.c`). На железе не проверено.
+ 
+ ## Что осталось сделать
+diff --git a/esp32/main/imu_esp.c b/esp32/main/imu_esp.c
+index 9e21db1..1e89d6d 100644
+--- a/esp32/main/imu_esp.c
++++ b/esp32/main/imu_esp.c
+@@ -31,7 +31,7 @@ static const char *TAG = "imu";
+ #define LSB_PER_G      8192.0f        // диапазон ±4 g: 32768 / 4
+ #define LSB_PER_DPS    64.0f          // гироскоп ±512 °/с: 32768 / 512
+ 
+-#define RAISE_Z_SIGN   1.0f           // -1, если на вашей плате экран смотрит в сторону -Z
++#define RAISE_Z_SIGN   -1.0f          // на плате проверено по фото «Куба»: лицом вверх az около -1, значит ось Z смотрит в экран
+ #define RAISE_Z_MIN    0.45f          // экран повёрнут к лицу (g)
+ #define RAISE_DZ       0.35f          // рост Z за окно (g)
+ #define STILL_G        0.10f          // допустимое дрожание в конце жеста (g)
+diff --git a/src/watch/cube_app.c b/src/watch/cube_app.c
+index 65cefe6..bc50e60 100644
+--- a/src/watch/cube_app.c
++++ b/src/watch/cube_app.c
+@@ -12,19 +12,17 @@
+ #include <stdio.h>
+ #include <string.h>
+ 
+-#define VIEW     320            // квадрат отрисовки, px
++#define VIEW     300            // квадрат отрисовки, px
+ #define POLL_MS  50             // 20 кадров/с (плита рисуется быстро: маленькая область)
+ #define PERSP    620.0f         // расстояние до наблюдателя: меньше - сильнее перспектива
+ #define HX       70.0f          // половинные размеры плиты
+ #define HY       95.0f
+ #define HZ       22.0f
+-#define SIGN_X   1.0f           // если на плате плита наклоняется в обратную сторону, поменяйте знак
+-#define SIGN_Y   1.0f
+ #define CAM_X    0.42f          // «камера» чуть сверху и сбоку: иначе плиту видно только с лица и толщины нет
+ #define CAM_Y   -0.38f
+ #define PI_F     3.14159265f
+ 
+-static lv_obj_t   *g_launcher, *scr, *view, *info;
++static lv_obj_t   *g_launcher, *scr, *view, *info, *axes;
+ static lv_timer_t *tick;
+ static tilt_t      g_tilt = { 0, 0, 1 };
+ static float       g_yaw, g_yaw_v;      // поворот пальцем и его скорость, радианы
+@@ -67,7 +65,7 @@ static void draw_cb(lv_event_t *e)
+     lv_obj_get_coords(lv_event_get_current_target_obj(e), &a);
+     float ox = (a.x1 + a.x2) / 2.0f, oy = (a.y1 + a.y2) / 2.0f;
+ 
+-    float nx = g_tilt.x * SIGN_X, ny = g_tilt.y * SIGN_Y, nz = g_tilt.z;
++    float nx = g_tilt.x, ny = g_tilt.y, nz = g_tilt.z;
+     float m = sqrtf(nx * nx + ny * ny + nz * nz);
+     if (m < 0.2f) { nx = 0; ny = 0; nz = 1; m = 1; }          // свободное падение или нет данных: плита лежит ровно
+     nx /= m; ny /= m; nz /= m;
+@@ -148,7 +146,7 @@ static void tick_cb(lv_timer_t *t)
+     lv_display_trigger_activity(NULL);                         // пока играем, экран не гасим
+ 
+     if (++g_info_n % 5 == 0) {                                 // подпись обновляем реже: это отдельная перерисовка
+-        float nx = g_tilt.x * SIGN_X, ny = g_tilt.y * SIGN_Y, nz = g_tilt.z;
++        float nx = g_tilt.x, ny = g_tilt.y, nz = g_tilt.z;
+         float roll = atan2f(nx, nz) * 180.0f / PI_F, pitch = atan2f(ny, sqrtf(nx * nx + nz * nz)) * 180.0f / PI_F;
+         char b[48];
+         snprintf(b, sizeof b, "Крен %+d°   Тангаж %+d°", (int)lroundf(roll), (int)lroundf(pitch));
+@@ -156,12 +154,27 @@ static void tick_cb(lv_timer_t *t)
+     }
+ }
+ 
++static void axes_text(void)
++{
++    int c = tilt_cfg();
++    char b[64];
++    snprintf(b, sizeof b, "Оси X%c Y%c (нажмите: сменить)", (c & 1) ? '-' : '+', (c & 2) ? '-' : '+');
++    lv_label_set_text(axes, b);
++}
++
++static void axes_cb(lv_event_t *e)
++{
++    LV_UNUSED(e);
++    tilt_set_cfg((tilt_cfg() + 1) & 3);                        // перебор знаков осей датчика, пока плита не двигается как рука
++    axes_text();
++}
++
+ static void deleted_cb(lv_event_t *e)
+ {
+     LV_UNUSED(e);
+     if (tick) { lv_timer_delete(tick); tick = NULL; }
+     tilt_stop();
+-    scr = view = info = NULL;
++    scr = view = info = axes = NULL;
+ }
+ 
+ static void back_cb(lv_event_t *e)
+@@ -190,7 +203,15 @@ void cube_open(lv_obj_t *launcher)
+     info = lv_label_create(body);
+     lv_obj_set_style_text_font(info, WATCH_FONT_SMALL, 0);
+     lv_obj_set_style_text_color(info, lv_color_hex(WS_TEXT2), 0);
+-    lv_label_set_text(info, "Наклоняйте часы. Палец крутит плиту");
++    lv_label_set_text(info, "Крен 0°   Тангаж 0°");
++
++    axes = lv_label_create(body);
++    lv_obj_set_style_text_font(axes, WATCH_FONT_SMALL, 0);
++    lv_obj_set_style_text_color(axes, lv_color_hex(0x0A84FF), 0);
++    lv_obj_add_flag(axes, LV_OBJ_FLAG_CLICKABLE);
++    lv_obj_set_ext_click_area(axes, 10);
++    lv_obj_add_event_cb(axes, axes_cb, LV_EVENT_CLICKED, NULL);
++    axes_text();
+ 
+     g_yaw = g_yaw_v = 0;
+     g_drag = false;
+diff --git a/src/watch/tilt.c b/src/watch/tilt.c
+index 6dbaecb..ea79d8b 100644
+--- a/src/watch/tilt.c
++++ b/src/watch/tilt.c
+@@ -4,9 +4,14 @@
+ 
+ #define SMOOTH 0.30f          // доля нового значения в фильтре: меньше - плавнее, но с запаздыванием
+ 
++// Датчик скорее всего стоит осями вдоль пикселей (x вправо, y вниз, z в экран), поэтому Y по умолчанию инвертирован.
++static int    g_cfg = 2;
+ static tilt_t g_f;
+ static bool   g_have;
+ 
++int  tilt_cfg(void) { return g_cfg; }
++void tilt_set_cfg(int cfg) { g_cfg = cfg & 3; g_have = false; }
++
+ void tilt_start(void) { g_have = false; imu_acc_enable(true); }
+ void tilt_stop(void)  { imu_acc_enable(false); }
+ 
+@@ -14,6 +19,8 @@ bool tilt_update(tilt_t *out)
+ {
+     imu_sample_t s;
+     if (!imu_read(&s)) return false;
++    float sx = (g_cfg & 1) ? -1.0f : 1.0f, sy = (g_cfg & 2) ? -1.0f : 1.0f;
++    s.ax *= sx; s.ay *= sy;
+     if (!g_have) { g_f.x = s.ax; g_f.y = s.ay; g_f.z = s.az; g_have = true; }
+     else {
+         g_f.x += SMOOTH * (s.ax - g_f.x);
+diff --git a/src/watch/tilt.h b/src/watch/tilt.h
+index ce6cf13..2d44392 100644
+--- a/src/watch/tilt.h
++++ b/src/watch/tilt.h
+@@ -1,10 +1,14 @@
+ // tilt.h - сглаженный вектор наклона часов по акселерометру (без гироскопа: он заметно потребляет).
++// Вектор переводится в систему экрана: x вправо, y вверх, z на зрителя (лицом вверх: z около +1).
++// Знаки X и Y зависят от установки датчика на плате: tilt_set_cfg() (в «Кубе» меняется нажатием на подпись).
+ // Используется параллаксом на циферблате и приложением «Куб». Вызывать из потока LVGL.
+ #pragma once
+ #include <stdbool.h>
+ 
+ typedef struct { float x, y, z; } tilt_t;     // направление «вверх» в системе часов, g (в покое |v| около 1)
+ 
++int  tilt_cfg(void);                           // бит 0 - X инвертирован, бит 1 - Y инвертирован
++void tilt_set_cfg(int cfg);
+ void tilt_start(void);                        // включить акселерометр, сбросить фильтр (вызывать парно с tilt_stop)
+ void tilt_stop(void);
+ bool tilt_update(tilt_t *out);                // прочитать и сгладить; false - датчик не отвечает
+diff --git a/src/watch/watchface.c b/src/watch/watchface.c
+index 6c81d9d..baf3c2d 100644
+--- a/src/watch/watchface.c
++++ b/src/watch/watchface.c
+@@ -86,8 +86,7 @@ static void refresh(void)
+ #define PAR_MS      66      // период кадра при включённом экране (около 15 кадров/с)
+ #define PAR_IDLE_MS 500     // экран выключен или открыто приложение: только проверяем, не пора ли проснуться
+ #define PAR_GAIN    2.2f    // наклон 27 градусов (0.45 g) уже даёт максимум
+-#define PAR_SIGN_X  1.0f    // если на плате двигается в обратную сторону, поменяйте знак
+-#define PAR_SIGN_Y  1.0f
++#define PAR_SIGN    1.0f    // -1, если слои двигаются не в ту сторону (оси датчика: tilt_set_cfg в tilt.c)
+ 
+ static void par_acc(bool on)
+ {
+@@ -121,13 +120,14 @@ static void par_cb(lv_timer_t *t)
+     if (!active) return;
+     tilt_t v;
+     if (!tilt_update(&v)) return;
+-    float tx = clampf(v.x * PAR_GAIN * PAR_SIGN_X, -1.0f, 1.0f);
+-    float ty = clampf(v.y * PAR_GAIN * PAR_SIGN_Y, -1.0f, 1.0f);
+-    shift(g_blob_a, -tx * 34, ty * 34);       // дальний слой: двигается против наклона сильнее всех
++    // v.x: «вверх» вдоль экрана вправо, v.y: вдоль экрана вверх. Опустили правый край: v.x < 0, ближние слои съезжают вправо.
++    float tx = clampf(v.x * PAR_GAIN * PAR_SIGN, -1.0f, 1.0f);
++    float ty = clampf(v.y * PAR_GAIN * PAR_SIGN, -1.0f, 1.0f);
++    shift(g_blob_a,  tx * 34, -ty * 34);      // дальние слои: против движения ближних, сильнее всех
+     shift(g_blob_b,  tx * 22, -ty * 22);
+-    shift(g_time_sh, -tx * 14, ty * 14);      // тень цифр
+-    shift(g_time,     tx * 6,  -ty * 6);      // сами цифры: ближе всех, двигаются слегка вперёд
+-    shift(g_date,     tx * 3,  -ty * 3);
++    shift(g_time_sh, tx * 14, -ty * 14);      // тень цифр
++    shift(g_time,   -tx * 6,   ty * 6);       // сами цифры: ближе всех, «съезжают» в сторону опущенного края
++    shift(g_date,   -tx * 3,   ty * 3);
+ }
+ 
+ // Мягкое пятно света: три вложенных круга с прозрачностью (градиента нет: так дешевле для программной отрисовки).

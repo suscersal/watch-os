@@ -9,3 +9,4 @@ int  ota_write(const uint8_t *d, size_t n) { return g_hw ? g_hw->write(d, n) : O
 int  ota_end(void) { return g_hw ? g_hw->end() : OTA_E_STORAGE; }
 void ota_abort(void) { if (g_hw) g_hw->abort(); }
 void ota_restart_soon(void) { if (g_hw) g_hw->restart_soon(); }
+bool ota_running_sha256(uint32_t len, uint8_t out[32]) { return g_hw && g_hw->running_sha256 && g_hw->running_sha256(len, out); }

@@ -72,12 +72,15 @@ static void check_cb(lv_event_t *e)
     plat_sysinfo(&si);
     g_info = u;
     g_have = true;
-    if (update_is_installed(&u, si.version)) {
-        snprintf(msg, sizeof msg, "Установлена последняя версия\n%s", u.tag);
+    bool inst = update_is_installed(&u, si.version);
+    int  same = update_running_matches(&u);               // по хешу образа: надёжнее строки версии
+    if (same >= 0) inst = (same == 1);
+    if (inst) {
+        snprintf(msg, sizeof msg, "Установлена последняя версия\n%s\nУ вас: %.24s", u.tag, si.version[0] ? si.version : "?");
         set_status(msg, WS_GREEN);
         return;
     }
-    snprintf(msg, sizeof msg, "Доступна %s\n%.1f МБ%s", u.tag, (double)u.size / (1024.0 * 1024.0), u.prerelease ? ", тестовая сборка" : "");
+    snprintf(msg, sizeof msg, "Доступна %s\n%.1f МБ%s\nУ вас: %.24s", u.tag, (double)u.size / (1024.0 * 1024.0), u.prerelease ? ", тестовая сборка" : "", si.version[0] ? si.version : "?");
     set_status(msg, WS_ORANGE);
     show(btn_inst, true);
 }

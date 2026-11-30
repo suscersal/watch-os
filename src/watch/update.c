@@ -99,6 +99,16 @@ bool update_is_installed(const update_info_t *u, const char *running)
     return u->sha[0] && hexpre(u->sha, cur);               // полный хеш коммита релиза
 }
 
+int update_running_matches(const update_info_t *u)
+{
+    if (!u->digest[0] || u->size == 0) return -1;
+    uint8_t h[32];
+    if (!ota_running_sha256(u->size, h)) return -1;
+    char hex[65];
+    for (int i = 0; i < 32; i++) snprintf(hex + i * 2, 3, "%02x", h[i]);
+    return strcmp(hex, u->digest) == 0 ? 1 : 0;
+}
+
 int update_check(update_info_t *out, char *err, size_t errn)
 {
     char *js = net_get(RELEASES_URL, JSON_MAX, err, errn);

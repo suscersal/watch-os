@@ -15,6 +15,7 @@
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "watch/ota.h"
+#include "watch/sha256.h"
 
 static const char *TAG = "ota";
 
@@ -109,7 +110,26 @@ static void hw_restart_soon(void)
     esp_timer_start_once(t, 2000000);                       // ответ OK успевает дойти до телефона
 }
 
-static const ota_hw_t HW = { hw_begin, hw_write, hw_end, hw_abort, hw_restart_soon };
+// SHA-256 первых len байт запущенного образа: совпадает с хешем файла watch_os.bin, из которого слот был записан
+// (merge-bin кладёт тот же файл без изменений). Читаем кусками по 4 КБ; несколько секунд блокирует вызывающего.
+static bool hw_running_sha256(uint32_t len, uint8_t out[32])
+{
+    const esp_partition_t *p = esp_ota_get_running_partition();
+    if (!p || len == 0 || len > p->size) return false;
+    static uint8_t buf[STAGE];
+    sha256_ctx c;
+    sha256_init(&c);
+    for (uint32_t off = 0; off < len; ) {
+        size_t k = len - off < STAGE ? len - off : STAGE;
+        if (esp_partition_read(p, off, buf, k) != ESP_OK) return false;
+        sha256_update(&c, buf, k);
+        off += (uint32_t)k;
+    }
+    sha256_final(&c, out);
+    return true;
+}
+
+static const ota_hw_t HW = { hw_begin, hw_write, hw_end, hw_abort, hw_restart_soon, hw_running_sha256 };
 
 static void valid_cb(void *arg)
 {

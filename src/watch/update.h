@@ -34,6 +34,11 @@ bool update_parse_release(const char *json, update_info_t *out);
 // Сборка с локальными правками ("-dirty") и неизвестная версия считаются НЕ совпавшими: обновление предложат.
 bool update_is_installed(const update_info_t *u, const char *running);
 
+// Совпадает ли запущенная прошивка с файлом релиза по SHA-256 (не зависит от строки версии, которую можно получить неверной:
+// старая сборка, локальная сборка, устаревший git describe). 1 - совпадает, 0 - нет, -1 - узнать нельзя (нет digest у релиза
+// или платформа не умеет читать слот): тогда решает update_is_installed().
+int update_running_matches(const update_info_t *u);
+
 // Запрос последнего релиза. UPD_OK или UPD_E_NET (err - причина) / UPD_E_FORMAT.
 int update_check(update_info_t *out, char *err, size_t errn);
 
