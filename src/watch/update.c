@@ -13,7 +13,7 @@
 
 #define ASSET_NAME   "watch_os.bin"
 #define RELEASES_URL "https://api.github.com/repos/" WATCH_UPDATE_REPO "/releases?per_page=1"
-#define JSON_MAX     (64 * 1024)
+#define JSON_MAX     (256 * 1024)   // в релизе теперь ~30 файлов: ответ API заметно больше 64 КБ
 #define URL_PREFIX   "https://github.com/"
 
 static const char *jstr(const cJSON *o, const char *k)

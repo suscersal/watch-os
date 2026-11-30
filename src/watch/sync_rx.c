@@ -103,18 +103,16 @@ static void audio_reset(bool remove_file)
 }
 
 
+#ifndef WATCH_ROOT
+#define WATCH_ROOT ""
+#endif
 static const char *resource_path(uint8_t id)
 {
-    static const char *const paths[] = {
-        "assets/blob/f00.jpg","assets/blob/f01.jpg","assets/blob/f02.jpg","assets/blob/f03.jpg",
-        "assets/blob/f04.jpg","assets/blob/f05.jpg","assets/blob/f06.jpg","assets/blob/f07.jpg",
-        "assets/blob/f08.jpg","assets/blob/f09.jpg","assets/blob/f10.jpg","assets/blob/f11.jpg",
-        "assets/blob/f12.jpg","assets/blob/f13.jpg","assets/blob/f14.jpg","assets/blob/f15.jpg",
-        "assets/blob/f16.jpg","assets/blob/f17.jpg","assets/blob/f18.jpg","assets/blob/f19.jpg",
-        "assets/blob/f20.jpg","assets/blob/f21.jpg","assets/blob/f22.jpg","assets/blob/f23.jpg",
-        "assets/blob/music.wav"
-    };
-    return id < sizeof paths / sizeof paths[0] ? paths[id] : NULL;
+    static char path[96];
+    const char *name = sync_resource_name(id);
+    if (!name) return NULL;
+    snprintf(path, sizeof path, "%sassets/blob/%s", WATCH_ROOT, name);
+    return path;
 }
 
 static void resource_reset(bool remove_tmp)

@@ -1,6 +1,7 @@
 // sync_proto.h - протокол синхронизации часов с телефоном/ПК (версия 1). Описание: docs/sync-protocol.md.
 // Кадр: [тип: 1 байт][длина: 4 байта, little-endian][данные]. Транспорт - любой надёжный поток байт (TCP по Wi-Fi, позже BLE).
 #pragma once
+#include <stdint.h>
 
 #define SYNC_PROTO_VERSION 1
 #define SYNC_PORT          8765
@@ -32,6 +33,16 @@
 #define SYNC_T_RESOURCE_DATA  0x51
 #define SYNC_T_RESOURCE_END   0x52
 #define SYNC_RESOURCE_MAX_BYTES (4u * 1024 * 1024)     // проверка размера, crc32 и образа; при успехе OK и перезагрузка через ~2 с
+#define SYNC_RESOURCE_COUNT 25      // f00..f23.jpg + music.wav (assets/blob); id = индекс в таблице
+static inline const char *sync_resource_name(uint8_t id)
+{
+    static const char *const names[SYNC_RESOURCE_COUNT] = {
+        "f00.jpg","f01.jpg","f02.jpg","f03.jpg","f04.jpg","f05.jpg","f06.jpg","f07.jpg",
+        "f08.jpg","f09.jpg","f10.jpg","f11.jpg","f12.jpg","f13.jpg","f14.jpg","f15.jpg",
+        "f16.jpg","f17.jpg","f18.jpg","f19.jpg","f20.jpg","f21.jpg","f22.jpg","f23.jpg","music.wav"
+    };
+    return id < SYNC_RESOURCE_COUNT ? names[id] : (const char *)0;
+}
 #define SYNC_FW_MAX_BYTES    (4u * 1024 * 1024)   // размер OTA-слота (esp32/partitions.csv)
 #define SYNC_FW_MIN_BYTES    (64u * 1024)
 #define SYNC_FW_MIN_BATTERY  30       // % заряда, ниже которого прошивку не принимают без зарядки

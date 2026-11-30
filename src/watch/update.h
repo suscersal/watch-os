@@ -16,7 +16,7 @@
 #endif
 #define UPDATE_REPO WATCH_UPDATE_REPO
 
-enum { UPD_OK = 0, UPD_E_NET, UPD_E_NOOTA, UPD_E_BATTERY, UPD_E_SIZE, UPD_E_HASH, UPD_E_WRITE, UPD_E_FORMAT };
+enum { UPD_OK = 0, UPD_E_NET, UPD_E_NOOTA, UPD_E_BATTERY, UPD_E_SIZE, UPD_E_HASH, UPD_E_WRITE, UPD_E_FORMAT, UPD_E_SPACE };
 
 typedef struct {
     char     tag[64];       // tag_name: "build-a6e6d84" или "v0.2.0"

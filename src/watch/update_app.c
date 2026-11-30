@@ -8,12 +8,15 @@
 #include "sync_proto.h"
 #include "sys_ui.h"
 #include "update.h"
+#include "update_res.h"
 #include "watch_fonts.h"
 #include "ws_style.h"
 
-static lv_obj_t *g_launcher, *scr, *status_lbl, *bar, *btn_check, *btn_inst;
+static lv_obj_t *g_launcher, *scr, *status_lbl, *bar, *btn_check, *btn_inst, *btn_res, *btn_res_inst;
 static update_info_t g_info;
 static bool          g_have;
+static update_res_set_t g_res;       // найденные в релизе ресурсы (assets/blob)
+static bool          g_res_have;
 
 static void set_status(const char *t, uint32_t color)
 {
@@ -25,8 +28,9 @@ static void set_status(const char *t, uint32_t color)
 static void deleted_cb(lv_event_t *e)
 {
     LV_UNUSED(e);
-    scr = status_lbl = bar = btn_check = btn_inst = NULL;
+    scr = status_lbl = bar = btn_check = btn_inst = btn_res = btn_res_inst = NULL;
     g_have = false;
+    g_res_have = false;
 }
 
 static void back_cb(lv_event_t *e)
@@ -51,7 +55,8 @@ static void err_text(int r, const char *net_err, char *b, size_t n)
     case UPD_E_SIZE:    snprintf(b, n, "В релизе некорректный размер файла"); break;
     case UPD_E_HASH:    snprintf(b, n, "Контрольная сумма не совпала, файл повреждён. Попробуйте ещё раз"); break;
     case UPD_E_WRITE:   snprintf(b, n, "Не удалось записать прошивку во флеш"); break;
-    case UPD_E_FORMAT:  snprintf(b, n, "В релизе нет подходящей прошивки watch-os"); break;
+    case UPD_E_FORMAT:  snprintf(b, n, "В релизе нет подходящего файла (%s)", net_err); break;
+    case UPD_E_SPACE:   snprintf(b, n, "Не хватает места во флеше"); break;
     default:            snprintf(b, n, "Ошибка %d", r); break;
     }
 }
@@ -60,6 +65,7 @@ static void check_cb(lv_event_t *e)
 {
     LV_UNUSED(e);
     show(btn_inst, false);
+    show(btn_res_inst, false);
     set_status("Проверяю…", WS_TEXT2);
     lv_refr_now(NULL);                                    // update_check блокирующий: сначала рисуем статус
 
@@ -104,6 +110,8 @@ static void do_install(void)
 {
     show(btn_check, false);
     show(btn_inst, false);
+    show(btn_res, false);
+    show(btn_res_inst, false);
     g_last_pct = -1;
     lv_bar_set_value(bar, 0, LV_ANIM_OFF);
     show(bar, true);
@@ -136,6 +144,75 @@ static void install_cb(lv_event_t *e)
     char msg[200];
     snprintf(msg, sizeof msg, "%s\nЧасы перезагрузятся. Не выключайте их и держите Wi-Fi.", g_info.tag);
     sys_confirm("Обновить прошивку?", msg, confirm_cb, NULL);
+}
+
+// ---- обновление ресурсов (assets/blob): без перезагрузки, пользовательские данные не затрагиваются
+
+static void res_check_cb(lv_event_t *e)
+{
+    LV_UNUSED(e);
+    show(btn_res_inst, false);
+    g_res_have = false;
+    set_status("Проверяю ресурсы…", WS_TEXT2);
+    lv_refr_now(NULL);
+
+    char err[96] = "", msg[192];
+    int r = update_res_check(&g_res, err, sizeof err);
+    if (r != UPD_OK) { err_text(r, err, msg, sizeof msg); set_status(msg, WS_RED); return; }
+    if (g_res.need_count == 0) {
+        snprintf(msg, sizeof msg, "Ресурсы актуальны\n%s", g_res.tag);
+        set_status(msg, WS_GREEN);
+        return;
+    }
+    g_res_have = true;
+    snprintf(msg, sizeof msg, "Обновить ресурсы: %d шт., %.1f МБ\n%s", g_res.need_count, (double)g_res.need_bytes / (1024.0 * 1024.0), g_res.tag);
+    set_status(msg, WS_ORANGE);
+    show(btn_res_inst, true);
+}
+
+static void do_res_install(void)
+{
+    show(btn_check, false);
+    show(btn_res, false);
+    show(btn_res_inst, false);
+    g_last_pct = -1;
+    lv_bar_set_value(bar, 0, LV_ANIM_OFF);
+    show(bar, true);
+    set_status("Загрузка 0%", WS_TEXT2);
+    lv_refr_now(NULL);
+
+    char err[96] = "", msg[192];
+    int done = 0;
+    int r = update_res_install(&g_res, progress_cb, NULL, &done, err, sizeof err);
+    show(btn_check, true);
+    show(btn_res, true);
+    if (r == UPD_OK) {
+        lv_bar_set_value(bar, 100, LV_ANIM_OFF);
+        snprintf(msg, sizeof msg, "Готово: обновлено файлов %d", done);
+        set_status(msg, WS_GREEN);
+        g_res_have = false;
+        return;
+    }
+    err_text(r, err, msg, sizeof msg - 40);
+    char full[240];
+    snprintf(full, sizeof full, "%s\nОбновлено до ошибки: %d", msg, done);
+    set_status(full, WS_RED);
+    show(bar, false);
+}
+
+static void res_confirm_cb(bool ok, void *ud)
+{
+    LV_UNUSED(ud);
+    if (ok && g_res_have && scr) do_res_install();
+}
+
+static void res_install_cb(lv_event_t *e)
+{
+    LV_UNUSED(e);
+    if (!g_res_have) return;
+    char msg[200];
+    snprintf(msg, sizeof msg, "%d файлов, %.1f МБ. Ваши данные не затрагиваются. Держите Wi-Fi.", g_res.need_count, (double)g_res.need_bytes / (1024.0 * 1024.0));
+    sys_confirm("Обновить ресурсы?", msg, res_confirm_cb, NULL);
 }
 
 static lv_obj_t *mk_btn(lv_obj_t *parent, const char *text, uint32_t color, lv_event_cb_t cb)
@@ -194,6 +271,9 @@ void update_open(lv_obj_t *launcher)
     btn_check = mk_btn(body, "Проверить обновления", WS_BLUE, check_cb);
     btn_inst  = mk_btn(body, "Установить", 0x22A447, install_cb);
     lv_obj_add_flag(btn_inst, LV_OBJ_FLAG_HIDDEN);
+    btn_res      = mk_btn(body, "Обновить ресурсы", WS_FILL2, res_check_cb);
+    btn_res_inst = mk_btn(body, "Скачать ресурсы", 0x22A447, res_install_cb);
+    lv_obj_add_flag(btn_res_inst, LV_OBJ_FLAG_HIDDEN);
 
     lv_screen_load_anim(scr, LV_SCREEN_LOAD_ANIM_MOVE_LEFT, 200, 0, false);   // лаунчер не удаляем
 }

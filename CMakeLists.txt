@@ -139,6 +139,16 @@ target_include_directories(watch_update_test PRIVATE ${PROJECT_SOURCE_DIR}/src $
 target_link_libraries(watch_update_test ${CJSON_LIB} m)
 add_custom_target(update_test COMMAND watch_update_test DEPENDS watch_update_test VERBATIM)
 
+# Обновление ресурсов (assets/blob) с GitHub (update_res.c): разбор релиза, замена файлов, откат при ошибке. Файлы настоящие, в /tmp/wres.
+#   cmake --build build --target update_res_test
+add_executable(watch_update_res_test EXCLUDE_FROM_ALL tests/update_res_test.c src/watch/update_res.c src/watch/fs_posix.c src/watch/sha256.c ${CJSON_SRC})
+target_compile_definitions(watch_update_res_test PRIVATE WATCH_ROOT="/tmp/wres/")
+target_compile_options(watch_update_res_test PRIVATE -g -Wall -Wextra -fsanitize=address,undefined)
+target_link_options(watch_update_res_test PRIVATE -fsanitize=address,undefined)
+target_include_directories(watch_update_res_test PRIVATE ${PROJECT_SOURCE_DIR}/src ${CJSON_INC})
+target_link_libraries(watch_update_res_test ${CJSON_LIB} m)
+add_custom_target(update_res_test COMMAND watch_update_res_test DEPENDS watch_update_res_test VERBATIM)
+
 # Рукопожатие с постоянным токеном (sync_rx.c + paired.c, остальное заглушки), с AddressSanitizer/UBSan:
 #   cmake --build build --target pairing_rx_test
 add_executable(watch_pairing_rx_test EXCLUDE_FROM_ALL tests/pairing_rx_test.c src/watch/ota.c src/watch/sync_rx.c src/watch/paired.c src/watch/fs_posix.c src/watch/sha256.c src/watch/crc32.c ${CJSON_SRC})
