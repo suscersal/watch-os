@@ -141,8 +141,17 @@ bool     audio_is_playing(void)   { play_check_end(); return P.loaded && P.playi
 bool     audio_finished(void)     { play_check_end(); return P.finished; }
 void     audio_set_volume(int pct)
 {
+    play_check_end();
     P.volume = pct < 0 ? 0 : pct > 100 ? 100 : pct;
     if (g_hw && g_hw->set_volume) g_hw->set_volume(P.volume);
+
+    // Reopen the output with the new volume, keeping playback at its current position.
+    // The ESP32 codec may mute the active I2S stream when its output volume is changed live.
+    if (P.loaded && P.playing) {
+        P.base_ms = play_pos_raw();
+        hw_play_from(P.base_ms);
+        P.t0 = lv_tick_get();
+    }
 }
 int      audio_get_volume(void)   { return P.volume; }
 
