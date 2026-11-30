@@ -1,10 +1,13 @@
 // cube_app.c - «Куб»: плита (прямоугольный параллелепипед размером с часы) с освещением и перспективой.
-// Ориентация берётся из акселерометра: плита всегда лежит горизонтально «в мире», поэтому на экране она наклоняется,
-// когда наклоняешь руку. Палец крутит её вокруг своей оси (с инерцией), долгое нажатие сбрасывает поворот.
+// Ориентация берётся из акселерометра. Режим «как часы» (по умолчанию): плита повторяет часы - лежат часы, лежит плита;
+// стоят часы, стоит плита; наклон вправо - наклон вправо. Режим «в мире» (нажатие на строку «крен/тангаж»): плита всегда
+// горизонтальна, а наклоняется экран. Подробности в cube_math.h. Палец крутит плиту вокруг вертикали (с инерцией),
+// долгое нажатие сбрасывает поворот.
 // Калибровка осей (подпись внизу): две позы (плашмя экраном вверх, затем стоймя верхом экрана вверх), см. tilt.h.
 // Рисуем сами в LV_EVENT_DRAW_MAIN (треугольники + линии): буфера под картинку не нужно. Отсечение нелицевых граней
 // по нормали, поэтому сортировка не нужна (тело выпуклое). Выход: свайп вправо мимо плиты или полоска «домой».
 #include "cube_app.h"
+#include "cube_math.h"
 #include "sys_ui.h"
 #include "tilt.h"
 #include "watch_fonts.h"
@@ -19,8 +22,6 @@
 #define HX       70.0f          // половинные размеры плиты
 #define HY       95.0f
 #define HZ       22.0f
-#define CAM_X    0.42f          // «камера» чуть сверху и сбоку: иначе плиту видно только с лица и толщины нет
-#define CAM_Y   -0.38f
 #define PI_F     3.14159265f
 
 static lv_obj_t   *g_launcher, *scr, *view, *info, *axes, *calib;
@@ -31,23 +32,8 @@ static bool        g_drag;
 static int         g_info_n;
 static tilt_cal_state_t g_cal_shown;   // какое состояние калибровки уже отражено в подписи
 
-typedef struct { float x, y, z; } v3;
-
-// Поворот модели: Rx(a) * Ry(b) * Rz(yaw). Нормаль плиты получается равной направлению «вверх» из акселерометра.
-static float ca, sa, cb, sb, cy_, sy_, kax, kay, kbx, kby;
-static void set_rot(float a, float b, float yaw)
-{
-    ca = cosf(a); sa = sinf(a); cb = cosf(b); sb = sinf(b); cy_ = cosf(yaw); sy_ = sinf(yaw);
-    kax = cosf(CAM_X); kay = sinf(CAM_X); kbx = cosf(CAM_Y); kby = sinf(CAM_Y);
-}
-static v3 rot(v3 p)
-{
-    float x1 = p.x * cy_ - p.y * sy_, y1 = p.x * sy_ + p.y * cy_, z1 = p.z;
-    float x2 = x1 * cb + z1 * sb,     z2 = -x1 * sb + z1 * cb;
-    float x3 = x2, y3 = y1 * ca - z2 * sa, z3 = y1 * sa + z2 * ca;
-    float y4 = y3 * kax - z3 * kay, z4 = y3 * kay + z3 * kax;          // камера: Rx, затем Ry
-    return (v3){ x3 * kbx + z4 * kby, y4, -x3 * kby + z4 * kbx };
-}
+static mat3 g_R;                // корпус плиты -> вид (cube_math.h)
+static bool g_follow = true;    // true: плита повторяет часы; false: прежний режим «в мире»
 
 typedef struct { int v[4]; v3 n; uint8_t r, g, b; } face_t;
 // Вершина i: бит 0 - знак X, бит 1 - знак Y, бит 2 - знак Z (1 = плюс).
@@ -71,11 +57,13 @@ static void draw_cb(lv_event_t *e)
     float m = sqrtf(nx * nx + ny * ny + nz * nz);
     if (m < 0.2f) { nx = 0; ny = 0; nz = 1; m = 1; }          // свободное падение или нет данных: плита лежит ровно
     nx /= m; ny /= m; nz /= m;
-    set_rot(atan2f(-ny, nz), asinf(nx > 1 ? 1 : nx < -1 ? -1 : nx), g_yaw);
+    float ra, rb;
+    cube_angles(nx, ny, nz, &ra, &rb);
+    g_R = cube_matrix(ra, rb, g_yaw, g_follow);
 
     lv_point_precise_t sp[8];
     for (int i = 0; i < 8; i++) {
-        v3 p = rot((v3){ (i & 1) ? HX : -HX, (i & 2) ? HY : -HY, (i & 4) ? HZ : -HZ });
+        v3 p = cube_rot(&g_R, (v3){ (i & 1) ? HX : -HX, (i & 2) ? HY : -HY, (i & 4) ? HZ : -HZ });
         float k = PERSP / (PERSP - p.z);
         sp[i].x = ox + p.x * k;
         sp[i].y = oy - p.y * k;                                // на экране Y растёт вниз
@@ -85,7 +73,7 @@ static void draw_cb(lv_event_t *e)
     float ll = sqrtf(LX * LX + LY * LY + LZ * LZ);
 
     for (int f = 0; f < 6; f++) {
-        v3 n = rot(FACES[f].n);
+        v3 n = cube_rot(&g_R, FACES[f].n);
         if (n.z <= 0.0f) continue;                              // грань смотрит от нас
         float lit = (n.x * LX + n.y * LY + n.z * LZ) / ll;
         float k = 0.30f + 0.70f * (lit > 0 ? lit : 0);
@@ -136,6 +124,22 @@ static void touch_cb(lv_event_t *e)
     else if (c == LV_EVENT_LONG_PRESSED) { g_yaw = 0; g_yaw_v = 0; }
 }
 
+static void info_text(void)
+{
+    float nx = g_tilt.x, ny = g_tilt.y, nz = g_tilt.z;
+    float roll = atan2f(nx, nz) * 180.0f / PI_F, pitch = atan2f(ny, sqrtf(nx * nx + nz * nz)) * 180.0f / PI_F;
+    char b[64];
+    snprintf(b, sizeof b, "%s: крен %+d° тангаж %+d°", g_follow ? "Как часы" : "В мире", (int)lroundf(roll), (int)lroundf(pitch));
+    lv_label_set_text(info, b);
+}
+
+static void info_cb(lv_event_t *e)
+{
+    LV_UNUSED(e);
+    g_follow = !g_follow;                                      // нажатие на подпись: «как часы» <-> «в мире»
+    info_text();
+}
+
 static void calib_text(void)
 {
     tilt_cal_state_t st = tilt_calib_state();
@@ -181,11 +185,7 @@ static void tick_cb(lv_timer_t *t)
     lv_display_trigger_activity(NULL);                         // пока играем, экран не гасим
 
     if (++g_info_n % 5 == 0) {                                 // подпись обновляем реже: это отдельная перерисовка
-        float nx = g_tilt.x, ny = g_tilt.y, nz = g_tilt.z;
-        float roll = atan2f(nx, nz) * 180.0f / PI_F, pitch = atan2f(ny, sqrtf(nx * nx + nz * nz)) * 180.0f / PI_F;
-        char b[48];
-        snprintf(b, sizeof b, "Крен %+d°   Тангаж %+d°", (int)lroundf(roll), (int)lroundf(pitch));
-        lv_label_set_text(info, b);
+        info_text();
     }
 }
 
@@ -239,7 +239,10 @@ void cube_open(lv_obj_t *launcher)
     info = lv_label_create(body);
     lv_obj_set_style_text_font(info, WATCH_FONT_SMALL, 0);
     lv_obj_set_style_text_color(info, lv_color_hex(WS_TEXT2), 0);
-    lv_label_set_text(info, "Крен 0°   Тангаж 0°");
+    lv_obj_add_flag(info, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_ext_click_area(info, 10);
+    lv_obj_add_event_cb(info, info_cb, LV_EVENT_CLICKED, NULL);
+    info_text();
 
     axes = lv_label_create(body);
     lv_obj_set_style_text_font(axes, WATCH_FONT_SMALL, 0);
