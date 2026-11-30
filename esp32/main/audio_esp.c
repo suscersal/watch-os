@@ -70,20 +70,31 @@ static void play_task(void *arg)
     int16_t *st = malloc(max_out * 2 * sizeof(int16_t));
     rs_t rs;
     rs_init(&rs, p->rate, BUS_RATE);
+    uint32_t total = 0;
+    const char *why = "конец данных";
+    int werr = 0;
+    ESP_LOGI(TAG, "play_task: старт, %u Гц, %u кан., данных %u Б, vol=%d", (unsigned)p->rate, p->channels, (unsigned)p->remain, s_vol);
 
     while (raw && mono && res && st && !s_play_stop && p->remain) {
         size_t want = p->remain < CHUNK * frame ? p->remain : CHUNK * frame;
         size_t got = fread(raw, 1, want, p->f);
         size_t n = got / frame;
-        if (n == 0) break;
+        if (n == 0) { why = "fread вернул 0"; break; }
         p->remain -= (uint32_t)(n * frame);
         const int16_t *s16 = (const int16_t *)raw;
         for (size_t i = 0; i < n; i++)
             mono[i] = p->channels == 1 ? s16[i] : (int16_t)(((int32_t)s16[2 * i] + s16[2 * i + 1]) / 2);
         size_t m = rs_run(&rs, mono, n, res);
         for (size_t i = 0; i < m; i++) st[2 * i] = st[2 * i + 1] = res[i];
-        if (m && esp_codec_dev_write(s_spk, st, (int)(m * 4)) != ESP_CODEC_DEV_OK) break;
+        if (m) {
+            werr = esp_codec_dev_write(s_spk, st, (int)(m * 4));
+            if (werr != ESP_CODEC_DEV_OK) { why = "ошибка write"; break; }
+            total += (uint32_t)(m * 4);
+        }
     }
+    if (s_play_stop) why = "stop";
+    if (!(raw && mono && res && st)) why = "нет памяти";
+    ESP_LOGI(TAG, "play_task: конец (%s), write_err=%d, записано %u Б", why, werr, (unsigned)total);
     free(raw); free(mono); free(res); free(st);
     xSemaphoreTake(s_spk_lock, portMAX_DELAY);
     if (s_spk_open) { esp_codec_dev_close(s_spk); s_spk_open = false; }
@@ -124,9 +135,10 @@ static bool hw_play_start(const char *path, uint32_t start_ms)
         return false;
     }
     s_spk_open = true;
-    esp_codec_dev_set_out_mute(s_spk, false);
-    esp_codec_dev_set_out_vol(s_spk, s_vol);
+    int em = esp_codec_dev_set_out_mute(s_spk, false);
+    int ev = esp_codec_dev_set_out_vol(s_spk, s_vol);
     xSemaphoreGive(s_spk_lock);
+    ESP_LOGI(TAG, "play_start: %s, с %u мс, mute->%d vol(%d)->%d", path, (unsigned)start_ms, em, (int)s_vol, ev);
 
     play_t *p = malloc(sizeof *p);
     if (!p) {
