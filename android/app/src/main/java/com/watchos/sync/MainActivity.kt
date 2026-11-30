@@ -92,7 +92,7 @@ class MainActivity : Activity() {
         root.addView(timeBtn)
         fwBtn = Button(this).apply { text = tr("Update firmware (watch_os.bin)", "Обновить прошивку (watch_os.bin)"); setOnClickListener { pickFirmware() } }
         root.addView(fwBtn)
-        resourceBtn = Button(this).apply { text = tr("Update built-in resources (f00-f23, music.wav)", "Обновить встроенные ресурсы (f00-f23, music.wav)"); setOnClickListener { pickResources() } }
+        resourceBtn = Button(this).apply { text = tr("Update Blob animation and music", "Обновить анимацию и музыку «Блоб»"); setOnClickListener { pickResources() } }
         root.addView(resourceBtn)
         root.addView(text(tr("Full image over USB (rescue, new partition table, bootloader). Plug the watch into the phone with a USB-C OTG cable.", "Полный образ по USB (восстановление, новая таблица разделов, загрузчик). Подключите часы к телефону кабелем USB-C OTG."), 13f))
         keepBox = CheckBox(this).apply { text = tr("Keep my data (PIN, apps, photos, music, Wi-Fi)", "Сохранить мои данные (PIN, приложения, фото, музыка, Wi-Fi)"); isChecked = true }
@@ -215,7 +215,7 @@ class MainActivity : Activity() {
 
     private fun pickResources() {
         val i = Intent(Intent.ACTION_GET_CONTENT).apply { type = "*/*"; putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true); addCategory(Intent.CATEGORY_OPENABLE) }
-        startActivityForResult(Intent.createChooser(i, tr("Choose resource files", "Выберите файлы ресурсов")), REQ_RESOURCES)
+        startActivityForResult(Intent.createChooser(i, tr("Choose Blob animation and music files", "Выберите кадры анимации и music.wav")), REQ_RESOURCES)
     }
 
     private fun pickFirmware() {
@@ -362,8 +362,8 @@ class MainActivity : Activity() {
                         w.sendResource(id, size, crc.value, { contentResolver.openInputStream(uri)!! }) { done, total -> runOnUiThread { progress.progress = (done * 100 / total).toInt() } }
                     }
                 }
-                say(tr("Resources updated. Restart the watch to reload them.", "Ресурсы обновлены. Перезапустите часы."))
-            } catch (e: Exception) { say(tr("Resource update failed: " + (e.message ?: e.javaClass.simpleName), "Ошибка обновления ресурсов: " + (e.message ?: e.javaClass.simpleName))) }
+                say(tr("Blob animation and music updated. Restart the watch.", "Анимация и музыка «Блоб» обновлены. Перезапустите часы."))
+            } catch (e: Exception) { say(tr("Blob files update failed: " + (e.message ?: e.javaClass.simpleName), "Не удалось обновить файлы «Блоб»: " + (e.message ?: e.javaClass.simpleName))) }
             finally { busy(false) }
         }
     }
