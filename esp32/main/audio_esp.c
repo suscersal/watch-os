@@ -68,6 +68,12 @@ static play_t *s_job;
 static uint8_t *s_raw;
 static int16_t *s_mono, *s_res, *s_st;
 
+// Буфер stdio для чтения WAV с карты: во внутренней DMA-памяти, выровнен, размер кратен сектору (512).
+// Тогда sdmmc читает прямо в него и не выделяет временный буфер (иначе при нехватке памяти:
+// "sdmmc_read_sectors: not enough mem, err=0x101" -> fread возвращает 0 -> трек обрывается молча).
+#define FBUF_SZ 2048
+static uint8_t *s_fbuf;
+
 static void *big_alloc(size_t n)
 {
     void *p = heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -88,7 +94,14 @@ static void play_run(play_t *p)
 
     while (!s_play_stop && p->remain) {
         size_t want = p->remain < CHUNK * frame ? p->remain : CHUNK * frame;
-        size_t got = fread(raw, 1, want, p->f);
+        size_t got = 0;
+        for (int t = 0; t < 20; t++) {   // сбой чтения с карты (нехватка памяти и т.п.) бывает временным: пробуем ещё до ~200 мс
+            got = fread(raw, 1, want, p->f);
+            if (got >= frame || feof(p->f)) break;
+            ESP_LOGW(TAG, "fread: %u из %u Б, повтор %d", (unsigned)got, (unsigned)want, t + 1);
+            clearerr(p->f);
+            vTaskDelay(pdMS_TO_TICKS(10));
+        }
         size_t n = got / frame;
         if (n == 0) { why = "fread вернул 0"; break; }
         p->remain -= (uint32_t)(n * frame);
@@ -145,7 +158,22 @@ static bool hw_play_start(const char *path, uint32_t start_ms)
     uint32_t frame = 2u * wi.channels;
     uint64_t skip = (uint64_t)start_ms * wi.rate / 1000 * frame;
     if (skip > wi.data_bytes) skip = wi.data_bytes;
-    fseek(f, (long)(wi.data_off + skip), SEEK_SET);
+    // Читаем кусками, начинающимися на границе буфера (кратной сектору): сначала встаём на ближайшую границу назад
+    // и отбрасываем лишнее, дальше каждое заполнение буфера - ровно FBUF_SZ байт по выровненному смещению.
+    uint32_t pos = (uint32_t)(wi.data_off + skip);
+    if (s_fbuf) {
+        setvbuf(f, (char *)s_fbuf, _IOFBF, FBUF_SZ);
+        uint32_t base = pos & ~(uint32_t)(FBUF_SZ - 1);
+        bool ok = fseek(f, (long)base, SEEK_SET) == 0;
+        for (uint32_t left = pos - base; ok && left;) {
+            size_t k = left < (CHUNK * 4) ? left : (CHUNK * 4);
+            if (fread(s_raw, 1, k, f) != k) ok = false;
+            left -= (uint32_t)k;
+        }
+        if (!ok) { ESP_LOGW(TAG, "play_start: не удалось встать на позицию %u", (unsigned)pos); fclose(f); return false; }
+    } else {
+        fseek(f, (long)pos, SEEK_SET);
+    }
 
     esp_codec_dev_sample_info_t fs = { .bits_per_sample = 16, .channel = 2, .sample_rate = BUS_RATE };
     xSemaphoreTake(s_spk_lock, portMAX_DELAY);
@@ -297,6 +325,8 @@ esp_err_t audio_esp_init(void)
 
     s_spk_lock = xSemaphoreCreateMutex();
     if (!s_spk_lock) return ESP_ERR_NO_MEM;
+    s_fbuf = heap_caps_aligned_alloc(32, FBUF_SZ, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+    if (!s_fbuf) ESP_LOGW(TAG, "нет DMA-буфера под чтение WAV: чтение без выравнивания (возможны сбои при нехватке памяти)");
     s_raw  = big_alloc(CHUNK * 4);
     s_mono = big_alloc(CHUNK * sizeof(int16_t));
     s_res  = big_alloc(MAX_OUT * sizeof(int16_t));
