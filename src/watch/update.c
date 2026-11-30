@@ -12,7 +12,7 @@
 #include "sync_proto.h"
 
 #define ASSET_NAME   "watch_os.bin"
-#define RELEASES_URL "https://api.github.com/repos/" WATCH_UPDATE_REPO "/releases?per_page=1"
+#define RELEASES_URL "https://api.github.com/repos/" WATCH_UPDATE_REPO "/releases/tags/latest"
 #define JSON_MAX     (256 * 1024)   // в релизе теперь ~30 файлов: ответ API заметно больше 64 КБ
 #define URL_PREFIX   "https://github.com/"
 
@@ -54,6 +54,9 @@ bool update_parse_release(const char *json, update_info_t *o)
         }
         if (ok) {
             const char *t = jstr(rel, "tag_name"), *s = jstr(rel, "target_commitish");
+            // Релиз с тегом "latest" ведёт CI (его название - тег сборки, например build-abc1234): показываем и сверяем название.
+            const char *nm = jstr(rel, "name");
+            if (t && strcmp(t, "latest") == 0 && nm && *nm) t = nm;
             snprintf(o->tag, sizeof o->tag, "%s", t ? t : "");
             snprintf(o->sha, sizeof o->sha, "%s", s ? s : "");
             o->prerelease = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(rel, "prerelease"));

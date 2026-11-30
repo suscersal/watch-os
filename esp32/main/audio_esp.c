@@ -11,6 +11,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/semphr.h"
+#include "esp_heap_caps.h"
 #include "esp_codec_dev.h"
 #include "bsp/esp32_s3_touch_amoled_2_06.h"
 #include "watch/audio.h"
@@ -59,15 +60,25 @@ static size_t rs_run(rs_t *r, const int16_t *in, size_t n, int16_t *out)
 typedef struct { FILE *f; uint32_t rate; uint16_t channels; uint32_t remain; } play_t;
 static volatile bool s_play_stop, s_play_alive;
 
-static void play_task(void *arg)
+// Задача и буферы создаются один раз при старте, пока внутренняя куча не фрагментирована: после Wi-Fi самый большой
+// свободный блок бывает меньше 4 КБ, и xTaskCreate(стек 4096) на каждый трек не проходил (звука нет, плеер "играет").
+#define MAX_OUT (CHUNK * BUS_RATE / 8000 + 4)   // худший случай: вход 8 кГц
+static SemaphoreHandle_t s_play_go;
+static play_t *s_job;
+static uint8_t *s_raw;
+static int16_t *s_mono, *s_res, *s_st;
+
+static void *big_alloc(size_t n)
 {
-    play_t *p = arg;
+    void *p = heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    return p ? p : heap_caps_malloc(n, MALLOC_CAP_8BIT);
+}
+
+static void play_run(play_t *p)
+{
     const size_t frame = 2u * p->channels;
-    const size_t max_out = (size_t)CHUNK * BUS_RATE / p->rate + 4;
-    uint8_t *raw = malloc(CHUNK * frame);
-    int16_t *mono = malloc(CHUNK * sizeof(int16_t));
-    int16_t *res = malloc(max_out * sizeof(int16_t));
-    int16_t *st = malloc(max_out * 2 * sizeof(int16_t));
+    uint8_t *raw = s_raw;
+    int16_t *mono = s_mono, *res = s_res, *st = s_st;
     rs_t rs;
     rs_init(&rs, p->rate, BUS_RATE);
     uint32_t total = 0;
@@ -75,7 +86,7 @@ static void play_task(void *arg)
     int werr = 0;
     ESP_LOGI(TAG, "play_task: старт, %u Гц, %u кан., данных %u Б, vol=%d", (unsigned)p->rate, p->channels, (unsigned)p->remain, s_vol);
 
-    while (raw && mono && res && st && !s_play_stop && p->remain) {
+    while (!s_play_stop && p->remain) {
         size_t want = p->remain < CHUNK * frame ? p->remain : CHUNK * frame;
         size_t got = fread(raw, 1, want, p->f);
         size_t n = got / frame;
@@ -93,16 +104,23 @@ static void play_task(void *arg)
         }
     }
     if (s_play_stop) why = "stop";
-    if (!(raw && mono && res && st)) why = "нет памяти";
     ESP_LOGI(TAG, "play_task: конец (%s), write_err=%d, записано %u Б", why, werr, (unsigned)total);
-    free(raw); free(mono); free(res); free(st);
     xSemaphoreTake(s_spk_lock, portMAX_DELAY);
     if (s_spk_open) { esp_codec_dev_close(s_spk); s_spk_open = false; }
     xSemaphoreGive(s_spk_lock);
     fclose(p->f);
     free(p);
     s_play_alive = false;
-    vTaskDelete(NULL);
+}
+
+static void play_worker(void *arg)
+{
+    for (;;) {
+        xSemaphoreTake(s_play_go, portMAX_DELAY);
+        play_t *p = s_job;
+        s_job = NULL;
+        if (p) play_run(p);
+    }
 }
 
 static void hw_play_stop(void)
@@ -115,6 +133,8 @@ static void hw_play_stop(void)
 static bool hw_play_start(const char *path, uint32_t start_ms)
 {
     hw_play_stop();
+    if (!s_play_go) { ESP_LOGE(TAG, "play_start: рабочая задача не создана"); return false; }
+    if (s_play_alive) { ESP_LOGW(TAG, "play_start: предыдущее воспроизведение ещё не остановилось"); return false; }
     wav_info_t wi;
     if (!audio_wav_info(path, &wi) || wi.bits != 16 || wi.channels < 1 || wi.channels > 2 || wi.rate < 8000) {
         ESP_LOGW(TAG, "WAV не подходит: %s", path);
@@ -149,16 +169,10 @@ static bool hw_play_start(const char *path, uint32_t start_ms)
         return false;
     }
     *p = (play_t){ .f = f, .rate = wi.rate, .channels = wi.channels, .remain = (uint32_t)(wi.data_bytes - skip) };
+    s_job = p;
     s_play_stop = false;
     s_play_alive = true;
-    if (xTaskCreate(play_task, "play", 4096, p, 5, NULL) != pdPASS) {
-        s_play_alive = false;
-        xSemaphoreTake(s_spk_lock, portMAX_DELAY);
-        esp_codec_dev_close(s_spk); s_spk_open = false;
-        xSemaphoreGive(s_spk_lock);
-        fclose(f); free(p);
-        return false;
-    }
+    xSemaphoreGive(s_play_go);
     return true;
 }
 
@@ -283,6 +297,19 @@ esp_err_t audio_esp_init(void)
 
     s_spk_lock = xSemaphoreCreateMutex();
     if (!s_spk_lock) return ESP_ERR_NO_MEM;
+    s_raw  = big_alloc(CHUNK * 4);
+    s_mono = big_alloc(CHUNK * sizeof(int16_t));
+    s_res  = big_alloc(MAX_OUT * sizeof(int16_t));
+    s_st   = big_alloc(MAX_OUT * 2 * sizeof(int16_t));
+    s_play_go = xSemaphoreCreateBinary();
+    if (!s_raw || !s_mono || !s_res || !s_st || !s_play_go ||
+        xTaskCreate(play_worker, "play", 4096, NULL, 5, NULL) != pdPASS) {
+        ESP_LOGE(TAG, "не удалось создать задачу/буферы воспроизведения (внутр. своб. %u, макс. блок %u)",
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+        s_play_go = NULL;
+        return ESP_ERR_NO_MEM;
+    }
     s_spk = bsp_audio_codec_speaker_init();
     s_mic = bsp_audio_codec_microphone_init();
     if (!s_spk || !s_mic) { ESP_LOGE(TAG, "кодек динамика/микрофона не создан"); return ESP_FAIL; }

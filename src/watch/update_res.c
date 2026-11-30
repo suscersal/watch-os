@@ -12,7 +12,7 @@
 #ifndef WATCH_ROOT
 #define WATCH_ROOT ""
 #endif
-#define RELEASES_URL "https://api.github.com/repos/" WATCH_UPDATE_REPO "/releases?per_page=1"
+#define RELEASES_URL "https://api.github.com/repos/" WATCH_UPDATE_REPO "/releases/tags/latest"
 #define JSON_MAX     (256 * 1024)
 #define URL_PREFIX   "https://github.com/"
 #define BLOB_DIR     WATCH_ROOT "assets/blob"
@@ -66,6 +66,8 @@ bool update_res_parse(const char *json, update_res_set_t *o)
             o->count++;
         }
         const char *t = jstr(rel, "tag_name");
+        const char *nm = jstr(rel, "name");   // релиз "latest" ведёт CI, его название - тег сборки
+        if (t && strcmp(t, "latest") == 0 && nm && *nm) t = nm;
         snprintf(o->tag, sizeof o->tag, "%s", t ? t : "");
     }
     cJSON_Delete(root);

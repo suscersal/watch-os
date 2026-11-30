@@ -89,6 +89,8 @@ int main(void)
     CHECK(strcmp(u.digest, HEX) == 0, "parse: sha256 digest taken");
     CHECK(strstr(u.url, "/watch_os.bin") != NULL, "parse: url points to watch_os.bin");
     CHECK(!update_parse_release("[]", &u), "parse: empty list");
+    CHECK(update_parse_release("{\"tag_name\":\"latest\",\"name\":\"build-8aca0d3\",\"target_commitish\":\"8aca0d3f0c1b2a3948576a6b5c4d3e2f1a0b9c8d\",\"assets\":[{\"name\":\"watch_os.bin\",\"size\":100000,\"browser_download_url\":\"https://github.com/a/b/releases/download/latest/watch_os.bin\"}]}", &u)
+          && strcmp(u.tag, "build-8aca0d3") == 0 && update_is_installed(&u, "8aca0d3"), "parse: release \"latest\" is shown and compared by its name");
     CHECK(!update_parse_release("not json", &u), "parse: garbage");
     CHECK(!update_parse_release("[{\"tag_name\":\"v1\",\"assets\":[{\"name\":\"other.bin\",\"size\":5,\"browser_download_url\":\"https://github.com/x/y/o.bin\"}]}]", &u), "parse: no watch_os.bin in the release");
     CHECK(!update_parse_release("[{\"tag_name\":\"v1\",\"assets\":[{\"name\":\"watch_os.bin\",\"size\":100000,\"browser_download_url\":\"https://evil.example/watch_os.bin\"}]}]", &u), "parse: link outside github.com rejected");

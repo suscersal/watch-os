@@ -90,3 +90,32 @@ jobs:
             esp32/build/storage.bin
             esp32/build/watch_os.elf
             esp32/build/backtrace-decoded.txt
+
+  # Часы спрашивают у GitHub один фиксированный релиз с тегом "latest": список релизов GitHub идёт не по времени,
+  # и "первым" оказывался случайный build-<хеш>. Здесь "latest" пересоздаётся копией самой свежей сборки.
+  latest:
+    needs: build
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    concurrency:
+      group: latest-release
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Recreate release "latest"
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            tag="${GITHUB_REF_NAME}"
+          else
+            tag="build-${GITHUB_SHA::7}"
+            # Если за время сборки в main появился более новый коммит, "latest" оставляем его сборке.
+            tip="$(gh api "repos/${GH_REPO}/commits/main" --jq .sha)"
+            if [[ "$tip" != "$GITHUB_SHA" ]]; then echo "main ушёл вперёд ($tip), пропускаю"; exit 0; fi
+          fi
+          mkdir dl
+          gh release download "$tag" --dir dl
+          gh release delete latest --cleanup-tag --yes || true
+          gh release create latest dl/* --target "$GITHUB_SHA" --title "$tag" --prerelease \
+            --notes "Копия релиза $tag. Эту ссылку читают часы при обновлении. Коммит: $GITHUB_SHA"
