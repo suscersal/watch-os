@@ -49,6 +49,9 @@ typedef struct {
     // обновление прошивки: образ идёт прямо в неактивный OTA-слот
     bool     fw_active;
     uint32_t fw_size, fw_crc, fw_recv, fw_run;
+    bool resource_active;
+    uint8_t resource_id;
+    uint32_t resource_size, resource_crc, resource_recv;
 } sess_t;
 
 static sess_t        S;
@@ -99,6 +102,67 @@ static void audio_reset(bool remove_file)
     S.a_recv = 0;
 }
 
+
+static const char *resource_path(uint8_t id)
+{
+    static const char *const paths[] = {
+        "assets/blob/f00.jpg","assets/blob/f01.jpg","assets/blob/f02.jpg","assets/blob/f03.jpg",
+        "assets/blob/f04.jpg","assets/blob/f05.jpg","assets/blob/f06.jpg","assets/blob/f07.jpg",
+        "assets/blob/f08.jpg","assets/blob/f09.jpg","assets/blob/f10.jpg","assets/blob/f11.jpg",
+        "assets/blob/f12.jpg","assets/blob/f13.jpg","assets/blob/f14.jpg","assets/blob/f15.jpg",
+        "assets/blob/f16.jpg","assets/blob/f17.jpg","assets/blob/f18.jpg","assets/blob/f19.jpg",
+        "assets/blob/f20.jpg","assets/blob/f21.jpg","assets/blob/f22.jpg","assets/blob/f23.jpg",
+        "assets/blob/music.wav"
+    };
+    return id < sizeof paths / sizeof paths[0] ? paths[id] : NULL;
+}
+
+static void resource_reset(bool remove_tmp)
+{
+    if (S.resource_active && remove_tmp) {
+        const char *path = resource_path(S.resource_id);
+        if (path) { char tmp[180]; snprintf(tmp, sizeof tmp, "%s.ota.tmp", path); fs_remove(tmp); }
+    }
+    S.resource_active = false;
+    S.resource_recv = 0;
+}
+
+static void on_resource_begin(void)
+{
+    resource_reset(true);
+    if (!S.via_code || S.scope != SCOPE_FULL) { send_err(SYNC_T_RESOURCE_BEGIN, SYNC_E_SCOPE); return; }
+    if (S.len != 9) { send_err(SYNC_T_RESOURCE_BEGIN, SYNC_E_BAD_FRAME); return; }
+    uint8_t id = S.payload[0];
+    const char *path = resource_path(id);
+    uint32_t size = rd32(S.payload + 1), crc = rd32(S.payload + 5);
+    if (!path) { send_err(SYNC_T_RESOURCE_BEGIN, SYNC_E_UNSUPPORTED); return; }
+    if (!size || size > SYNC_RESOURCE_MAX_BYTES) { send_err(SYNC_T_RESOURCE_BEGIN, SYNC_E_TOO_BIG); return; }
+    long long free_bytes = fs_free_bytes(path);
+    if (free_bytes >= 0 && free_bytes < (long long)size + 32768) { send_err(SYNC_T_RESOURCE_BEGIN, SYNC_E_NOSPACE); return; }
+    char tmp[180]; snprintf(tmp, sizeof tmp, "%s.ota.tmp", path); fs_remove(tmp);
+    S.resource_active = true; S.resource_id = id; S.resource_size = size;
+    S.resource_crc = crc; S.resource_recv = 0;
+    send_ok(SYNC_T_RESOURCE_BEGIN, SYNC_S_READY);
+}
+
+static void on_resource_end(void)
+{
+    if (!S.resource_active || S.resource_recv != S.resource_size) { resource_reset(true); send_err(SYNC_T_RESOURCE_END, SYNC_E_STATE); return; }
+    const char *path = resource_path(S.resource_id);
+    char tmp[180]; snprintf(tmp, sizeof tmp, "%s.ota.tmp", path);
+    uint8_t buf[1024]; uint32_t crc = 0; size_t off = 0;
+    while (off < S.resource_size) {
+        size_t want = S.resource_size - off < sizeof buf ? S.resource_size - off : sizeof buf;
+        long n = fs_read_range(tmp, off, buf, want);
+        if (n != (long)want) { resource_reset(true); send_err(SYNC_T_RESOURCE_END, SYNC_E_STORAGE); return; }
+        crc = crc32_update(crc, buf, want); off += want;
+    }
+    if (crc != S.resource_crc) { resource_reset(true); send_err(SYNC_T_RESOURCE_END, SYNC_E_CRC); return; }
+    if (!fs_rename(tmp, path)) { resource_reset(true); send_err(SYNC_T_RESOURCE_END, SYNC_E_STORAGE); return; }
+    resource_reset(false);
+    send_ok(SYNC_T_RESOURCE_END, 0);
+}
+
 static void fw_reset(void)
 {
     if (S.fw_active) ota_abort();
@@ -123,6 +187,7 @@ void sync_rx_close(void)
     photo_reset();
     audio_reset(true);
     fw_reset();                  // оборванное обновление: слот остаётся неактивным, прежняя прошивка цела
+    resource_reset(true);
     free(S.payload);
     S.payload = NULL;
     S.open = false;
@@ -412,6 +477,8 @@ static bool on_frame(void)
     case SYNC_T_AUDIO_END:    on_audio_end(); break;
     case SYNC_T_FW_BEGIN:     on_fw_begin(); break;
     case SYNC_T_FW_END:       on_fw_end(); break;
+    case SYNC_T_RESOURCE_BEGIN: on_resource_begin(); break;
+    case SYNC_T_RESOURCE_END:   on_resource_end(); break;
     case SYNC_T_PHOTO_BEGIN:  on_photo_begin(); break;
     case SYNC_T_PHOTO_END:    on_photo_end(); break;
     case SYNC_T_PHOTO_LIST:   on_list(); break;
@@ -432,13 +499,20 @@ bool sync_rx_feed(const uint8_t *d, size_t n)
             S.len = rd32(S.hdr + 1);
             S.got = 0;
             if (S.len > SYNC_MAX_FRAME) { send_err(S.type, SYNC_E_TOO_BIG); g_why = "frame too big"; return false; }
-            if (S.type != SYNC_T_PHOTO_DATA && S.type != SYNC_T_AUDIO_DATA && S.type != SYNC_T_FW_DATA) {
+            if (S.type != SYNC_T_PHOTO_DATA && S.type != SYNC_T_AUDIO_DATA && S.type != SYNC_T_FW_DATA && S.type != SYNC_T_RESOURCE_DATA) {
                 free(S.payload);
                 S.payload = malloc(S.len ? S.len : 1);
                 if (!S.payload) { g_why = "out of memory"; return false; }
             } else if (S.type == SYNC_T_AUDIO_DATA) {
                 if (!S.authed || S.scope != SCOPE_FULL || !S.audio_active) { send_err(S.type, SYNC_E_STATE); g_why = "audio data without BEGIN"; return false; }
-            } else if (S.type == SYNC_T_FW_DATA) {
+            } else if (S.type == SYNC_T_RESOURCE_DATA) {
+                if (!S.authed || S.scope != SCOPE_FULL || !S.via_code || !S.resource_active) { send_err(S.type, SYNC_E_STATE); g_why = "resource data without BEGIN"; return false; }
+            } else if (S.type == SYNC_T_RESOURCE_DATA) {
+            if (S.resource_recv + take > S.resource_size) { send_err(S.type, SYNC_E_TOO_BIG); resource_reset(true); g_why = "resource data overflow"; return false; }
+            char tmp[180]; snprintf(tmp, sizeof tmp, "%s.ota.tmp", resource_path(S.resource_id));
+            if (!fs_append_file(tmp, d, take)) { send_err(S.type, SYNC_E_STORAGE); resource_reset(true); g_why = "resource write failed"; return false; }
+            S.resource_recv += (uint32_t)take;
+        } else if (S.type == SYNC_T_FW_DATA) {
                 if (!S.authed || S.scope != SCOPE_FULL || !S.via_code || !S.fw_active) { send_err(S.type, SYNC_E_STATE); g_why = "firmware data without BEGIN"; return false; }
             } else if (!S.authed || !S.photo_active) {
                 send_err(S.type, SYNC_E_STATE);
@@ -447,7 +521,7 @@ bool sync_rx_feed(const uint8_t *d, size_t n)
             }
             if (S.len == 0) {                       // пустой кадр: сразу обработать
                 S.hdr_n = 0;
-                if (S.type == SYNC_T_PHOTO_DATA || S.type == SYNC_T_AUDIO_DATA || S.type == SYNC_T_FW_DATA) continue;
+                if (S.type == SYNC_T_PHOTO_DATA || S.type == SYNC_T_AUDIO_DATA || S.type == SYNC_T_FW_DATA || S.type == SYNC_T_RESOURCE_DATA) continue;
                 if (!on_frame()) return false;
             }
             continue;
@@ -475,7 +549,7 @@ bool sync_rx_feed(const uint8_t *d, size_t n)
         S.got += (uint32_t)take; d += take; n -= take;
         if (S.got == S.len) {
             S.hdr_n = 0;
-            if (S.type != SYNC_T_PHOTO_DATA && S.type != SYNC_T_AUDIO_DATA && S.type != SYNC_T_FW_DATA && !on_frame()) return false;
+            if (S.type != SYNC_T_PHOTO_DATA && S.type != SYNC_T_AUDIO_DATA && S.type != SYNC_T_FW_DATA && S.type != SYNC_T_RESOURCE_DATA && !on_frame()) return false;
         }
     }
     return true;
