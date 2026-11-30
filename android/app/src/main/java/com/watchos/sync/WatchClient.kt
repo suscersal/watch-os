@@ -38,6 +38,10 @@ object Proto {
     const val T_FW_BEGIN = 0x40
     const val T_FW_DATA = 0x41
     const val T_FW_END = 0x42
+    const val T_RESOURCE_BEGIN = 0x50
+    const val T_RESOURCE_DATA = 0x51
+    const val T_RESOURCE_END = 0x52
+    const val RESOURCE_MAX_BYTES = 4L * 1024 * 1024
     const val FW_MAX_BYTES = 4L * 1024 * 1024       // размер OTA-слота на часах
     const val FW_MIN_BYTES = 64L * 1024
     const val T_MESSAGE = 0x20
@@ -265,6 +269,32 @@ class WatchClient(private val host: String, private val port: Int) : Closeable {
         send(Proto.T_AUDIO_END)
         reply()
         return true
+    }
+
+
+    /** Transfer one allowlisted built-in asset: ids 0..23=f00..f23.jpg, 24=music.wav. */
+    fun sendResource(id: Int, size: Long, crc: Long, open: () -> java.io.InputStream,
+                     onProgress: (Long, Long) -> Unit = { _, _ -> }) {
+        require(id in 0..24 && size in 1..Proto.RESOURCE_MAX_BYTES) { "invalid resource" }
+        val begin = ByteBuffer.allocate(9).order(ByteOrder.LITTLE_ENDIAN)
+        begin.put(id.toByte()).putInt(size.toInt()).putInt(crc.toInt())
+        send(Proto.T_RESOURCE_BEGIN, begin.array())
+        reply()
+        var sent = 0L
+        open().use { ins ->
+            val buf = ByteArray(Proto.CHUNK)
+            while (true) {
+                val n = ins.read(buf)
+                if (n < 0) break
+                if (n == 0) continue
+                send(Proto.T_RESOURCE_DATA, if (n == buf.size) buf else buf.copyOf(n))
+                sent += n
+                onProgress(sent, size)
+            }
+        }
+        if (sent != size) throw WatchException(tr("resource file changed while sending", "Файл ресурса изменился во время отправки"))
+        send(Proto.T_RESOURCE_END)
+        reply()
     }
 
     /**
