@@ -505,15 +505,10 @@ bool sync_rx_feed(const uint8_t *d, size_t n)
                 if (!S.payload) { g_why = "out of memory"; return false; }
             } else if (S.type == SYNC_T_AUDIO_DATA) {
                 if (!S.authed || S.scope != SCOPE_FULL || !S.audio_active) { send_err(S.type, SYNC_E_STATE); g_why = "audio data without BEGIN"; return false; }
+            } else if (S.type == SYNC_T_FW_DATA) {
+                if (!S.authed || S.scope != SCOPE_FULL || !S.via_code || !S.fw_active) { send_err(S.type, SYNC_E_STATE); g_why = "firmware data without BEGIN"; return false; }
             } else if (S.type == SYNC_T_RESOURCE_DATA) {
                 if (!S.authed || S.scope != SCOPE_FULL || !S.via_code || !S.resource_active) { send_err(S.type, SYNC_E_STATE); g_why = "resource data without BEGIN"; return false; }
-            } else if (S.type == SYNC_T_RESOURCE_DATA) {
-            if (S.resource_recv + take > S.resource_size) { send_err(S.type, SYNC_E_TOO_BIG); resource_reset(true); g_why = "resource data overflow"; return false; }
-            char tmp[180]; snprintf(tmp, sizeof tmp, "%s.ota.tmp", resource_path(S.resource_id));
-            if (!fs_append_file(tmp, d, take)) { send_err(S.type, SYNC_E_STORAGE); resource_reset(true); g_why = "resource write failed"; return false; }
-            S.resource_recv += (uint32_t)take;
-        } else if (S.type == SYNC_T_FW_DATA) {
-                if (!S.authed || S.scope != SCOPE_FULL || !S.via_code || !S.fw_active) { send_err(S.type, SYNC_E_STATE); g_why = "firmware data without BEGIN"; return false; }
             } else if (!S.authed || !S.photo_active) {
                 send_err(S.type, SYNC_E_STATE);
                 g_why = "photo data without BEGIN";
@@ -533,6 +528,11 @@ bool sync_rx_feed(const uint8_t *d, size_t n)
             if (!fs_append_file(S.a_path, d, take)) { send_err(S.type, SYNC_E_STORAGE); audio_reset(true); g_why = "storage write failed"; return false; }
             S.a_run = crc32_update(S.a_run, d, take);
             S.a_recv += (uint32_t)take;
+        } else if (S.type == SYNC_T_RESOURCE_DATA) {
+            if (S.resource_recv + take > S.resource_size) { send_err(S.type, SYNC_E_TOO_BIG); resource_reset(true); g_why = "resource data overflow"; return false; }
+            char tmp[180]; snprintf(tmp, sizeof tmp, "%s.ota.tmp", resource_path(S.resource_id));
+            if (!fs_append_file(tmp, d, take)) { send_err(S.type, SYNC_E_STORAGE); resource_reset(true); g_why = "resource write failed"; return false; }
+            S.resource_recv += (uint32_t)take;
         } else if (S.type == SYNC_T_FW_DATA) {
             if (S.fw_recv + take > S.fw_size) { send_err(S.type, SYNC_E_TOO_BIG); fw_reset(); g_why = "firmware data overflow"; return false; }
             int e = ota_write(d, take);
