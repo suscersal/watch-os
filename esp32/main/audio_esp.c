@@ -10,6 +10,7 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/semphr.h"
 #include "esp_codec_dev.h"
 #include "bsp/esp32_s3_touch_amoled_2_06.h"
 #include "watch/audio.h"
@@ -24,6 +25,9 @@ static const char *TAG = "audio_esp";
 
 static esp_codec_dev_handle_t s_spk, s_mic;
 static volatile int s_vol = 70;
+// Один мьютекс на все операции с s_spk: open / close / set_vol. Во время write и ожидания задачи его НЕ держим.
+static SemaphoreHandle_t s_spk_lock;
+static bool s_spk_open;   // только под s_spk_lock
 
 // ---------- простой линейный ресемплер (моно, дробный шаг 16.16) ----------
 typedef struct { uint32_t step, acc; int16_t prev; } rs_t;
@@ -81,7 +85,9 @@ static void play_task(void *arg)
         if (m && esp_codec_dev_write(s_spk, st, (int)(m * 4)) != ESP_CODEC_DEV_OK) break;
     }
     free(raw); free(mono); free(res); free(st);
-    esp_codec_dev_close(s_spk);
+    xSemaphoreTake(s_spk_lock, portMAX_DELAY);
+    if (s_spk_open) { esp_codec_dev_close(s_spk); s_spk_open = false; }
+    xSemaphoreGive(s_spk_lock);
     fclose(p->f);
     free(p);
     s_play_alive = false;
@@ -111,18 +117,34 @@ static bool hw_play_start(const char *path, uint32_t start_ms)
     fseek(f, (long)(wi.data_off + skip), SEEK_SET);
 
     esp_codec_dev_sample_info_t fs = { .bits_per_sample = 16, .channel = 2, .sample_rate = BUS_RATE };
-    if (esp_codec_dev_open(s_spk, &fs) != ESP_CODEC_DEV_OK) { fclose(f); return false; }
+    xSemaphoreTake(s_spk_lock, portMAX_DELAY);
+    if (esp_codec_dev_open(s_spk, &fs) != ESP_CODEC_DEV_OK) {
+        xSemaphoreGive(s_spk_lock);
+        fclose(f);
+        return false;
+    }
+    s_spk_open = true;
     esp_codec_dev_set_out_mute(s_spk, false);
     esp_codec_dev_set_out_vol(s_spk, s_vol);
+    xSemaphoreGive(s_spk_lock);
 
     play_t *p = malloc(sizeof *p);
-    if (!p) { esp_codec_dev_close(s_spk); fclose(f); return false; }
+    if (!p) {
+        xSemaphoreTake(s_spk_lock, portMAX_DELAY);
+        esp_codec_dev_close(s_spk); s_spk_open = false;
+        xSemaphoreGive(s_spk_lock);
+        fclose(f);
+        return false;
+    }
     *p = (play_t){ .f = f, .rate = wi.rate, .channels = wi.channels, .remain = (uint32_t)(wi.data_bytes - skip) };
     s_play_stop = false;
     s_play_alive = true;
     if (xTaskCreate(play_task, "play", 4096, p, 5, NULL) != pdPASS) {
         s_play_alive = false;
-        esp_codec_dev_close(s_spk); fclose(f); free(p);
+        xSemaphoreTake(s_spk_lock, portMAX_DELAY);
+        esp_codec_dev_close(s_spk); s_spk_open = false;
+        xSemaphoreGive(s_spk_lock);
+        fclose(f); free(p);
         return false;
     }
     return true;
@@ -131,7 +153,13 @@ static bool hw_play_start(const char *path, uint32_t start_ms)
 static void hw_set_volume(int pct)
 {
     s_vol = pct;
-    if (s_play_alive) esp_codec_dev_set_out_vol(s_spk, pct);   // на закрытом устройстве не нужно: громкость ставится при открытии
+    if (!s_spk || !s_spk_lock) return;
+    xSemaphoreTake(s_spk_lock, portMAX_DELAY);
+    if (s_spk_open) {   // на закрытом устройстве не нужно: громкость ставится при открытии
+        int e = esp_codec_dev_set_out_vol(s_spk, pct);
+        if (e != ESP_CODEC_DEV_OK) ESP_LOGW(TAG, "set_out_vol(%d) -> %d", pct, e);
+    }
+    xSemaphoreGive(s_spk_lock);
 }
 
 // ---------- запись ----------
@@ -241,6 +269,8 @@ esp_err_t audio_esp_init(void)
     esp_err_t e = bsp_audio_init(&i2s_cfg);
     if (e != ESP_OK) { ESP_LOGE(TAG, "аудиошина: %s", esp_err_to_name(e)); return e; }
 
+    s_spk_lock = xSemaphoreCreateMutex();
+    if (!s_spk_lock) return ESP_ERR_NO_MEM;
     s_spk = bsp_audio_codec_speaker_init();
     s_mic = bsp_audio_codec_microphone_init();
     if (!s_spk || !s_mic) { ESP_LOGE(TAG, "кодек динамика/микрофона не создан"); return ESP_FAIL; }
