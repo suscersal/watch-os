@@ -86,8 +86,7 @@ static void refresh(void)
 #define PAR_MS      66      // период кадра при включённом экране (около 15 кадров/с)
 #define PAR_IDLE_MS 500     // экран выключен или открыто приложение: только проверяем, не пора ли проснуться
 #define PAR_GAIN    2.2f    // наклон 27 градусов (0.45 g) уже даёт максимум
-#define PAR_SIGN_X  1.0f    // если на плате двигается в обратную сторону, поменяйте знак
-#define PAR_SIGN_Y  1.0f
+#define PAR_SIGN    1.0f    // -1, если слои двигаются не в ту сторону (оси датчика: tilt_set_cfg в tilt.c)
 
 static void par_acc(bool on)
 {
@@ -121,13 +120,14 @@ static void par_cb(lv_timer_t *t)
     if (!active) return;
     tilt_t v;
     if (!tilt_update(&v)) return;
-    float tx = clampf(v.x * PAR_GAIN * PAR_SIGN_X, -1.0f, 1.0f);
-    float ty = clampf(v.y * PAR_GAIN * PAR_SIGN_Y, -1.0f, 1.0f);
-    shift(g_blob_a, -tx * 34, ty * 34);       // дальний слой: двигается против наклона сильнее всех
+    // v.x: «вверх» вдоль экрана вправо, v.y: вдоль экрана вверх. Опустили правый край: v.x < 0, ближние слои съезжают вправо.
+    float tx = clampf(v.x * PAR_GAIN * PAR_SIGN, -1.0f, 1.0f);
+    float ty = clampf(v.y * PAR_GAIN * PAR_SIGN, -1.0f, 1.0f);
+    shift(g_blob_a,  tx * 34, -ty * 34);      // дальние слои: против движения ближних, сильнее всех
     shift(g_blob_b,  tx * 22, -ty * 22);
-    shift(g_time_sh, -tx * 14, ty * 14);      // тень цифр
-    shift(g_time,     tx * 6,  -ty * 6);      // сами цифры: ближе всех, двигаются слегка вперёд
-    shift(g_date,     tx * 3,  -ty * 3);
+    shift(g_time_sh, tx * 14, -ty * 14);      // тень цифр
+    shift(g_time,   -tx * 6,   ty * 6);       // сами цифры: ближе всех, «съезжают» в сторону опущенного края
+    shift(g_date,   -tx * 3,   ty * 3);
 }
 
 // Мягкое пятно света: три вложенных круга с прозрачностью (градиента нет: так дешевле для программной отрисовки).

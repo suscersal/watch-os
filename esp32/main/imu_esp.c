@@ -31,7 +31,7 @@ static const char *TAG = "imu";
 #define LSB_PER_G      8192.0f        // диапазон ±4 g: 32768 / 4
 #define LSB_PER_DPS    64.0f          // гироскоп ±512 °/с: 32768 / 512
 
-#define RAISE_Z_SIGN   1.0f           // -1, если на вашей плате экран смотрит в сторону -Z
+#define RAISE_Z_SIGN   -1.0f          // на плате проверено по фото «Куба»: лицом вверх az около -1, значит ось Z смотрит в экран
 #define RAISE_Z_MIN    0.45f          // экран повёрнут к лицу (g)
 #define RAISE_DZ       0.35f          // рост Z за окно (g)
 #define STILL_G        0.10f          // допустимое дрожание в конце жеста (g)

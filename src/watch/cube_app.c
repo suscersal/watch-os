@@ -12,19 +12,17 @@
 #include <stdio.h>
 #include <string.h>
 
-#define VIEW     320            // квадрат отрисовки, px
+#define VIEW     300            // квадрат отрисовки, px
 #define POLL_MS  50             // 20 кадров/с (плита рисуется быстро: маленькая область)
 #define PERSP    620.0f         // расстояние до наблюдателя: меньше - сильнее перспектива
 #define HX       70.0f          // половинные размеры плиты
 #define HY       95.0f
 #define HZ       22.0f
-#define SIGN_X   1.0f           // если на плате плита наклоняется в обратную сторону, поменяйте знак
-#define SIGN_Y   1.0f
 #define CAM_X    0.42f          // «камера» чуть сверху и сбоку: иначе плиту видно только с лица и толщины нет
 #define CAM_Y   -0.38f
 #define PI_F     3.14159265f
 
-static lv_obj_t   *g_launcher, *scr, *view, *info;
+static lv_obj_t   *g_launcher, *scr, *view, *info, *axes;
 static lv_timer_t *tick;
 static tilt_t      g_tilt = { 0, 0, 1 };
 static float       g_yaw, g_yaw_v;      // поворот пальцем и его скорость, радианы
@@ -67,7 +65,7 @@ static void draw_cb(lv_event_t *e)
     lv_obj_get_coords(lv_event_get_current_target_obj(e), &a);
     float ox = (a.x1 + a.x2) / 2.0f, oy = (a.y1 + a.y2) / 2.0f;
 
-    float nx = g_tilt.x * SIGN_X, ny = g_tilt.y * SIGN_Y, nz = g_tilt.z;
+    float nx = g_tilt.x, ny = g_tilt.y, nz = g_tilt.z;
     float m = sqrtf(nx * nx + ny * ny + nz * nz);
     if (m < 0.2f) { nx = 0; ny = 0; nz = 1; m = 1; }          // свободное падение или нет данных: плита лежит ровно
     nx /= m; ny /= m; nz /= m;
@@ -148,7 +146,7 @@ static void tick_cb(lv_timer_t *t)
     lv_display_trigger_activity(NULL);                         // пока играем, экран не гасим
 
     if (++g_info_n % 5 == 0) {                                 // подпись обновляем реже: это отдельная перерисовка
-        float nx = g_tilt.x * SIGN_X, ny = g_tilt.y * SIGN_Y, nz = g_tilt.z;
+        float nx = g_tilt.x, ny = g_tilt.y, nz = g_tilt.z;
         float roll = atan2f(nx, nz) * 180.0f / PI_F, pitch = atan2f(ny, sqrtf(nx * nx + nz * nz)) * 180.0f / PI_F;
         char b[48];
         snprintf(b, sizeof b, "Крен %+d°   Тангаж %+d°", (int)lroundf(roll), (int)lroundf(pitch));
@@ -156,12 +154,27 @@ static void tick_cb(lv_timer_t *t)
     }
 }
 
+static void axes_text(void)
+{
+    int c = tilt_cfg();
+    char b[64];
+    snprintf(b, sizeof b, "Оси X%c Y%c (нажмите: сменить)", (c & 1) ? '-' : '+', (c & 2) ? '-' : '+');
+    lv_label_set_text(axes, b);
+}
+
+static void axes_cb(lv_event_t *e)
+{
+    LV_UNUSED(e);
+    tilt_set_cfg((tilt_cfg() + 1) & 3);                        // перебор знаков осей датчика, пока плита не двигается как рука
+    axes_text();
+}
+
 static void deleted_cb(lv_event_t *e)
 {
     LV_UNUSED(e);
     if (tick) { lv_timer_delete(tick); tick = NULL; }
     tilt_stop();
-    scr = view = info = NULL;
+    scr = view = info = axes = NULL;
 }
 
 static void back_cb(lv_event_t *e)
@@ -190,7 +203,15 @@ void cube_open(lv_obj_t *launcher)
     info = lv_label_create(body);
     lv_obj_set_style_text_font(info, WATCH_FONT_SMALL, 0);
     lv_obj_set_style_text_color(info, lv_color_hex(WS_TEXT2), 0);
-    lv_label_set_text(info, "Наклоняйте часы. Палец крутит плиту");
+    lv_label_set_text(info, "Крен 0°   Тангаж 0°");
+
+    axes = lv_label_create(body);
+    lv_obj_set_style_text_font(axes, WATCH_FONT_SMALL, 0);
+    lv_obj_set_style_text_color(axes, lv_color_hex(0x0A84FF), 0);
+    lv_obj_add_flag(axes, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_ext_click_area(axes, 10);
+    lv_obj_add_event_cb(axes, axes_cb, LV_EVENT_CLICKED, NULL);
+    axes_text();
 
     g_yaw = g_yaw_v = 0;
     g_drag = false;
