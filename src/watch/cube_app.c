@@ -1,6 +1,7 @@
 // cube_app.c - «Куб»: плита (прямоугольный параллелепипед размером с часы) с освещением и перспективой.
 // Ориентация берётся из акселерометра: плита всегда лежит горизонтально «в мире», поэтому на экране она наклоняется,
 // когда наклоняешь руку. Палец крутит её вокруг своей оси (с инерцией), долгое нажатие сбрасывает поворот.
+// Калибровка нуля (подпись внизу): часы плашмя экраном вверх -> нажать, ~1 с не двигать; смещение хранится в tilt.c.
 // Рисуем сами в LV_EVENT_DRAW_MAIN (треугольники + линии): буфера под картинку не нужно. Отсечение нелицевых граней
 // по нормали, поэтому сортировка не нужна (тело выпуклое). Выход: свайп вправо мимо плиты или полоска «домой».
 #include "cube_app.h"
@@ -22,12 +23,13 @@
 #define CAM_Y   -0.38f
 #define PI_F     3.14159265f
 
-static lv_obj_t   *g_launcher, *scr, *view, *info, *axes;
+static lv_obj_t   *g_launcher, *scr, *view, *info, *axes, *calib;
 static lv_timer_t *tick;
 static tilt_t      g_tilt = { 0, 0, 1 };
 static float       g_yaw, g_yaw_v;      // поворот пальцем и его скорость, радианы
 static bool        g_drag;
 static int         g_info_n;
+static tilt_cal_state_t g_cal_shown;   // какое состояние калибровки уже отражено в подписи
 
 typedef struct { float x, y, z; } v3;
 
@@ -134,11 +136,38 @@ static void touch_cb(lv_event_t *e)
     else if (c == LV_EVENT_LONG_PRESSED) { g_yaw = 0; g_yaw_v = 0; }
 }
 
+static void calib_text(void)
+{
+    tilt_cal_state_t st = tilt_calib_state();
+    g_cal_shown = st;
+    char b[64];
+    switch (st) {
+    case TILT_CAL_RUN:      snprintf(b, sizeof b, "Калибровка %d%%: не двигайте", tilt_calib_percent()); break;
+    case TILT_CAL_MOVED:    snprintf(b, sizeof b, "Часы двигались. Повторить?"); break;
+    case TILT_CAL_NOT_FLAT: snprintf(b, sizeof b, "Положите ровно экраном вверх"); break;
+    default:                snprintf(b, sizeof b, tilt_calibrated() ? "Калибровка: готово (сброс - удержание)"
+                                                                    : "Калибровка (нажмите)"); break;
+    }
+    lv_label_set_text(calib, b);
+    lv_obj_set_style_text_color(calib, lv_color_hex(st == TILT_CAL_MOVED || st == TILT_CAL_NOT_FLAT ? 0xFF453A : 0x0A84FF), 0);
+}
+
+static void calib_cb(lv_event_t *e)
+{
+    if (lv_event_get_code(e) == LV_EVENT_CLICKED) {
+        if (tilt_calib_state() != TILT_CAL_RUN) tilt_calib_start();   // часы должны лежать плашмя экраном вверх
+    } else if (lv_event_get_code(e) == LV_EVENT_LONG_PRESSED) {
+        tilt_calib_reset();
+    }
+    calib_text();
+}
+
 static void tick_cb(lv_timer_t *t)
 {
     LV_UNUSED(t);
     if (!scr) return;
     tilt_update(&g_tilt);
+    if (tilt_calib_state() != g_cal_shown || tilt_calib_state() == TILT_CAL_RUN) calib_text();
     if (!g_drag && fabsf(g_yaw_v) > 0.0005f) { g_yaw += g_yaw_v; g_yaw_v *= 0.93f; }   // инерция
     else if (!g_drag) g_yaw_v = 0;
     if (g_yaw > PI_F) g_yaw -= 2 * PI_F; else if (g_yaw < -PI_F) g_yaw += 2 * PI_F;
@@ -167,6 +196,7 @@ static void axes_cb(lv_event_t *e)
     LV_UNUSED(e);
     tilt_set_cfg((tilt_cfg() + 1) & 7);                        // перебор знаков осей датчика, пока плита не двигается как рука
     axes_text();
+    calib_text();                                              // смена знаков сбросила калибровку
 }
 
 static void deleted_cb(lv_event_t *e)
@@ -174,7 +204,7 @@ static void deleted_cb(lv_event_t *e)
     LV_UNUSED(e);
     if (tick) { lv_timer_delete(tick); tick = NULL; }
     tilt_stop();
-    scr = view = info = axes = NULL;
+    scr = view = info = axes = calib = NULL;
 }
 
 static void back_cb(lv_event_t *e)
@@ -213,10 +243,19 @@ void cube_open(lv_obj_t *launcher)
     lv_obj_add_event_cb(axes, axes_cb, LV_EVENT_CLICKED, NULL);
     axes_text();
 
+    calib = lv_label_create(body);
+    lv_obj_set_style_text_font(calib, WATCH_FONT_SMALL, 0);
+    lv_obj_add_flag(calib, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_ext_click_area(calib, 10);
+    lv_obj_add_event_cb(calib, calib_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_event_cb(calib, calib_cb, LV_EVENT_LONG_PRESSED, NULL);
+    g_cal_shown = TILT_CAL_IDLE;
+
     g_yaw = g_yaw_v = 0;
     g_drag = false;
     g_info_n = 0;
     tilt_start();
+    calib_text();
     tick = lv_timer_create(tick_cb, POLL_MS, NULL);
     lv_screen_load_anim(scr, LV_SCREEN_LOAD_ANIM_MOVE_LEFT, 200, 0, false);
 }

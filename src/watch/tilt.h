@@ -12,3 +12,20 @@ void tilt_set_cfg(int cfg);
 void tilt_start(void);                        // включить акселерометр, сбросить фильтр (вызывать парно с tilt_stop)
 void tilt_stop(void);
 bool tilt_update(tilt_t *out);                // прочитать и сгладить; false - датчик не отвечает
+
+// Калибровка нуля: часы лежат экраном вверх на ровной поверхности, ~1 с усредняем показания и запоминаем смещение
+// осей X/Y (в хранилище, переживает перезагрузку). Идёт внутри tilt_update(), поэтому нужен работающий опрос.
+// Смена знаков осей (tilt_set_cfg) сбрасывает калибровку: смещение снято в другой системе осей.
+typedef enum {
+    TILT_CAL_IDLE,        // не запускалась
+    TILT_CAL_RUN,         // идёт набор
+    TILT_CAL_OK,          // готово, смещение применено
+    TILT_CAL_MOVED,       // часы двигались: повторить
+    TILT_CAL_NOT_FLAT     // часы не лежат плашмя (наклон больше ~30°)
+} tilt_cal_state_t;
+
+void             tilt_calib_start(void);
+tilt_cal_state_t tilt_calib_state(void);
+int              tilt_calib_percent(void);    // 0..100, пока идёт набор
+bool             tilt_calibrated(void);       // смещение сейчас применяется
+void             tilt_calib_reset(void);      // убрать калибровку (и из хранилища)
