@@ -11,9 +11,11 @@ typedef struct {
 typedef struct {
     bool (*read)(imu_sample_t *out);      // false - датчик не отвечает
     void (*gyro_enable)(bool on);         // гироскоп включают только пока он нужен: он заметно потребляет
+    void (*acc_enable)(bool on);          // только акселерометр (наклон для параллакса и «Куба»); может быть NULL
 } imu_hw_t;
 
 void imu_set_hw(const imu_hw_t *hw);
 bool imu_is_simulated(void);              // платы нет: значения синтетические
 bool imu_read(imu_sample_t *out);
+void imu_acc_enable(bool on);             // держать акселерометр включённым (без гироскопа); парно: true/false
 void imu_gyro_enable(bool on);            // вызывать парно (true при открытии экрана, false при закрытии)

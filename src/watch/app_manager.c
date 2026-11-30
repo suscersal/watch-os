@@ -4,6 +4,7 @@
 #include "installer.h"
 #include "display_app.h"
 #include "buttons_test_app.h"
+#include "cube_app.h"
 #include "gyro_app.h"
 #include "battery_app.h"
 #include "music_app.h"
@@ -173,6 +174,7 @@ static void register_system_apps(void)
     reg_app("sys_sync",     "Связь",        "refresh", 0x14B8A6, GRP_SYSTEM, sync_app_open);
     reg_app("sys_files",    "Файлы",       "folder",  0xFACC15, GRP_SYSTEM, files_open);
     reg_app("sys_security", "Защита",    "eye",     0x6B7280, GRP_SYSTEM, security_open);
+    reg_app("sys_cube",     "Куб",         "gps",     0x0A84FF, GRP_SYSTEM, cube_open);
     reg_app("sys_about",    "О часах",     "list",    0x8E8E93, GRP_SYSTEM, about_open);
     reg_app("sys_update",   "Обновление",  "refresh", 0x22C55E, GRP_SYSTEM, update_open);
     reg_app("sys_install",  "Установка",    "download", 0x0EA5E9, GRP_SYSTEM, installer_open);

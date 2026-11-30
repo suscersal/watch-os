@@ -4,6 +4,7 @@
 #include "power.h"
 #include "settings.h"
 #include "statusbar.h"
+#include "tilt.h"
 #include "watch_fonts.h"
 #include <stdint.h>
 #include <stdio.h>
@@ -16,14 +17,17 @@ static lv_obj_t   *g_hand_h, *g_hand_m, *g_hand_s;      // стрелки (ва�
 static lv_timer_t *g_timer;
 static bool        g_hooks;
 static bool        g_long;                              // долгое нажатие уже обработано: следующий CLICKED (отпускание) игнорируем
-static int         g_kind;                              // показанный вариант: 0 классика, 1 два ряда, 2 стрелки
+static int         g_kind;                              // показанный вариант: 0 классика, 1 два ряда, 2 стрелки, 3 параллакс
+static lv_obj_t   *g_time_sh, *g_blob_a, *g_blob_b;     // параллакс: тень цифр и два светящихся пятна
+static lv_timer_t *g_ptimer;                            // опрос наклона (только пока параллакс на экране)
+static bool        g_par_acc;                           // акселерометр включён нами
 
 #define FACE_W  410
 #define FACE_H  502
 #define CX      (FACE_W / 2)
 #define CY      (FACE_H / 2)
 
-static const char *const kind_names[SETTINGS_FACE_COUNT] = { "Классика", "Два ряда", "Стрелки" };
+static const char *const kind_names[SETTINGS_FACE_COUNT] = { "Классика", "Два ряда", "Стрелки", "Параллакс" };
 
 // Точки стрелок живут дольше линий: lv_line хранит указатель, а не копию.
 static lv_point_precise_t pts_h[2], pts_m[2], pts_s[2], pts_tick[12][2];
@@ -54,9 +58,10 @@ static void refresh(void)
         if (g_kind == 1) {
             snprintf(b, sizeof b, "%02d", t.tm_hour); set_text(g_time, b);
             snprintf(b, sizeof b, "%02d", t.tm_min);  set_text(g_time2, b);
-        } else if (g_kind == 0) {
+        } else if (g_kind == 0 || g_kind == 3) {
             snprintf(b, sizeof b, "%02d:%02d", t.tm_hour, t.tm_min);
             set_text(g_time, b);
+            if (g_time_sh) set_text(g_time_sh, b);
         } else {
             int h = t.tm_hour % 12;
             hand_set(g_hand_h, pts_h, h * 30 + t.tm_min / 2, 100, 0);
@@ -68,7 +73,7 @@ static void refresh(void)
         lv_obj_add_flag(g_hint, LV_OBJ_FLAG_HIDDEN);
     } else {
         if (g_kind == 1) { set_text(g_time, "--"); set_text(g_time2, "--"); }
-        else if (g_kind == 0) set_text(g_time, "--:--");
+        else if (g_kind == 0 || g_kind == 3) { set_text(g_time, "--:--"); if (g_time_sh) set_text(g_time_sh, "--:--"); }
         set_text(g_date, "Время не задано");
         lv_obj_remove_flag(g_hint, LV_OBJ_FLAG_HIDDEN);   // подсказка, как задать время
     }
@@ -77,12 +82,84 @@ static void refresh(void)
     else   lv_obj_add_flag(g_unread, LV_OBJ_FLAG_HIDDEN);
 }
 
+// ---------- параллакс (вариант 3): цифры, тень и пятна света «парят» на разной глубине от наклона руки ----------
+#define PAR_MS      66      // период кадра при включённом экране (около 15 кадров/с)
+#define PAR_IDLE_MS 500     // экран выключен или открыто приложение: только проверяем, не пора ли проснуться
+#define PAR_GAIN    2.2f    // наклон 27 градусов (0.45 g) уже даёт максимум
+#define PAR_SIGN_X  1.0f    // если на плате двигается в обратную сторону, поменяйте знак
+#define PAR_SIGN_Y  1.0f
+
+static void par_acc(bool on)
+{
+    if (on == g_par_acc) return;
+    g_par_acc = on;
+    if (on) tilt_start(); else tilt_stop();
+}
+
+static void par_stop(void)
+{
+    if (g_ptimer) { lv_timer_delete(g_ptimer); g_ptimer = NULL; }
+    par_acc(false);
+    g_time_sh = g_blob_a = g_blob_b = NULL;
+}
+
+static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+static void shift(lv_obj_t *o, float dx, float dy)
+{
+    if (!o) return;
+    int x = (int)(dx < 0 ? dx - 0.5f : dx + 0.5f), y = (int)(dy < 0 ? dy - 0.5f : dy + 0.5f);
+    if (lv_obj_get_style_translate_x(o, 0) != x) lv_obj_set_style_translate_x(o, x, 0);     // не трогаем, если не сдвинулось: меньше перерисовки
+    if (lv_obj_get_style_translate_y(o, 0) != y) lv_obj_set_style_translate_y(o, y, 0);
+}
+
+static void par_cb(lv_timer_t *t)
+{
+    if (!g_face || g_kind != 3) return;
+    bool active = !power_screen_off() && g_launcher && lv_screen_active() == g_launcher && !g_picker;
+    if (active != g_par_acc) { par_acc(active); lv_timer_set_period(t, active ? PAR_MS : PAR_IDLE_MS); }
+    if (!active) return;
+    tilt_t v;
+    if (!tilt_update(&v)) return;
+    float tx = clampf(v.x * PAR_GAIN * PAR_SIGN_X, -1.0f, 1.0f);
+    float ty = clampf(v.y * PAR_GAIN * PAR_SIGN_Y, -1.0f, 1.0f);
+    shift(g_blob_a, -tx * 34, ty * 34);       // дальний слой: двигается против наклона сильнее всех
+    shift(g_blob_b,  tx * 22, -ty * 22);
+    shift(g_time_sh, -tx * 14, ty * 14);      // тень цифр
+    shift(g_time,     tx * 6,  -ty * 6);      // сами цифры: ближе всех, двигаются слегка вперёд
+    shift(g_date,     tx * 3,  -ty * 3);
+}
+
+// Мягкое пятно света: три вложенных круга с прозрачностью (градиента нет: так дешевле для программной отрисовки).
+static lv_obj_t *blob_create(int d, uint32_t col)
+{
+    static const int   pct[3] = { 100, 70, 42 };
+    static const lv_opa_t op[3] = { 28, 28, 46 };
+    lv_obj_t *c = lv_obj_create(g_face);
+    lv_obj_remove_style_all(c);
+    lv_obj_set_size(c, d, d);
+    lv_obj_remove_flag(c, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(c, LV_OBJ_FLAG_SCROLLABLE);
+    for (int i = 0; i < 3; i++) {
+        lv_obj_t *r = lv_obj_create(c);
+        lv_obj_remove_style_all(r);
+        lv_obj_set_size(r, d * pct[i] / 100, d * pct[i] / 100);
+        lv_obj_set_style_radius(r, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_color(r, lv_color_hex(col), 0);
+        lv_obj_set_style_bg_opa(r, op[i], 0);
+        lv_obj_remove_flag(r, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_center(r);
+    }
+    return c;
+}
+
 static void timer_cb(lv_timer_t *t) { LV_UNUSED(t); if (!power_screen_off()) refresh(); }
 
 static void face_deleted_cb(lv_event_t *e)
 {
     LV_UNUSED(e);
     if (g_timer) { lv_timer_delete(g_timer); g_timer = NULL; }
+    par_stop();
     g_face = g_time = g_time2 = g_date = g_unread = g_hint = g_picker = NULL;
     g_hand_h = g_hand_m = g_hand_s = NULL;
 }
@@ -97,6 +174,7 @@ void watchface_hide(bool animate)
     lv_obj_t *f = g_face;
     g_face = NULL;                      // дальше лаунчер считает, что циферблата нет, а объект доживает анимацию
     if (g_timer) { lv_timer_delete(g_timer); g_timer = NULL; }
+    par_stop();
     g_time = g_time2 = g_date = g_unread = g_hint = g_picker = NULL;
     g_hand_h = g_hand_m = g_hand_s = NULL;
     lv_obj_remove_event_cb(f, face_deleted_cb);
@@ -153,12 +231,25 @@ static void build_content(int kind)
     if (kind < 0 || kind >= SETTINGS_FACE_COUNT) kind = 0;
     g_kind = kind;
     g_time = g_time2 = g_hand_h = g_hand_m = g_hand_s = NULL;
+    g_time_sh = g_blob_a = g_blob_b = NULL;
     int date_y = 0, unread_y = 120, hint_y = 170;
 
     if (kind == 0) {
         g_time = make_label(WATCH_FONT_TIME, 0xFFFFFF);
         lv_label_set_text(g_time, "--:--");
         lv_obj_align(g_time, LV_ALIGN_CENTER, 0, -50);
+    } else if (kind == 3) {
+        g_blob_a = blob_create(210, 0xFF9F0A);                          // слои от дальнего к ближнему
+        lv_obj_align(g_blob_a, LV_ALIGN_CENTER, -60, -100);
+        g_blob_b = blob_create(190, 0x0A84FF);
+        lv_obj_align(g_blob_b, LV_ALIGN_CENTER, 70, 80);
+        g_time_sh = make_label(WATCH_FONT_TIME, 0xB36B00);              // тень цифр акцентным цветом
+        lv_label_set_text(g_time_sh, "--:--");
+        lv_obj_align(g_time_sh, LV_ALIGN_CENTER, 0, -50);
+        g_time = make_label(WATCH_FONT_TIME, 0xFFFFFF);
+        lv_label_set_text(g_time, "--:--");
+        lv_obj_align(g_time, LV_ALIGN_CENTER, 0, -50);
+        g_ptimer = lv_timer_create(par_cb, PAR_MS, NULL);
     } else if (kind == 1) {
         g_time = make_label(WATCH_FONT_TIME, 0xFFFFFF);                 // часы
         g_time2 = make_label(WATCH_FONT_TIME, 0xFF9F0A);                // минуты акцентным цветом
@@ -204,7 +295,7 @@ static void build_content(int kind)
     }
 
     g_date = make_label(WATCH_FONT_LARGE, 0x9CA3AF);
-    if (kind == 0) lv_obj_align_to(g_date, g_time, LV_ALIGN_OUT_BOTTOM_MID, 0, 18);
+    if (kind == 0 || kind == 3) lv_obj_align_to(g_date, g_time, LV_ALIGN_OUT_BOTTOM_MID, 0, 18);
     else lv_obj_align(g_date, LV_ALIGN_CENTER, 0, date_y);
 
     g_unread = make_label(NULL, 0x22C55E);
@@ -278,8 +369,10 @@ void watchface_set_kind(int kind)
     settings_set_face(kind);
     if (!g_face) return;
     picker_close();
+    par_stop();
     lv_obj_clean(g_face);                                                // стираем содержимое, сам циферблат и его таймер остаются
     g_time = g_time2 = g_date = g_unread = g_hint = NULL;
+    g_hand_h = g_hand_m = g_hand_s = NULL;
     build_content(kind);
     refresh();
 }

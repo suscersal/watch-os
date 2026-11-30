@@ -100,6 +100,14 @@ static bool hw_read(imu_sample_t *o)
     return true;
 }
 
+static volatile bool s_acc_req;               // акселерометр нужен экрану (параллакс, «Куб»)
+
+static void hw_acc_enable(bool on)
+{
+    s_acc_req = on;
+    if (s_ok && on) ctrl7_apply(true);           // выключит задача, когда он никому не нужен
+}
+
 static void hw_gyro_enable(bool on)
 {
     s_gyro_on = on;
@@ -136,7 +144,7 @@ static void imu_task(void *arg)
     for (;;) {
         // Опрашиваем часто только когда есть что будить: экран затемнён или выключен по бездействию.
         bool armed = power_raise_enabled() && (power_dimmed() || (power_screen_off() && !power_screen_forced_off()));
-        bool want = armed || s_gyro_on;
+        bool want = armed || s_gyro_on || s_acc_req;
         if (want != s_acc_on) ctrl7_apply(want);           // акселерометр работает, только когда нужен
         if (!armed) { n = 0; vTaskDelay(pdMS_TO_TICKS(POLL_IDLE_MS)); continue; }
 
@@ -168,7 +176,7 @@ static void imu_task(void *arg)
     }
 }
 
-static const imu_hw_t HW = { hw_read, hw_gyro_enable };
+static const imu_hw_t HW = { hw_read, hw_gyro_enable, hw_acc_enable };
 
 void imu_esp_start(void)
 {

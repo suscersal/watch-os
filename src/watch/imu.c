@@ -23,3 +23,4 @@ bool imu_read(imu_sample_t *out)
 }
 
 void imu_gyro_enable(bool on) { if (g_hw && g_hw->gyro_enable) g_hw->gyro_enable(on); }
+void imu_acc_enable(bool on) { if (g_hw && g_hw->acc_enable) g_hw->acc_enable(on); }

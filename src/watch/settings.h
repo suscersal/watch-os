@@ -37,7 +37,7 @@ void        settings_set_notify(bool on);           // при первом вк�
 const char *settings_notify_code(void);             // 6 цифр или ""
 void        settings_notify_regen(void);            // новый код (старые сопряжения перестают работать)
 
-// Циферблат: 0 - классика (крупные часы:минуты), 1 - два ряда (часы над минутами), 2 - стрелки.
-#define SETTINGS_FACE_COUNT 3
+// Циферблат: 0 - классика (крупные часы:минуты), 1 - два ряда (часы над минутами), 2 - стрелки, 3 - параллакс (цифры «парят» от наклона руки).
+#define SETTINGS_FACE_COUNT 4
 int  settings_face(void);
 void settings_set_face(int kind);       // вне диапазона - 0
