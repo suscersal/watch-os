@@ -84,6 +84,7 @@ static void w_deleted_cb(lv_event_t *e)
 }
 
 static void w_net_cb(lv_event_t *e);
+static void w_net_new_pass_cb(lv_event_t *e);
 
 static void w_fill_list(void)
 {
@@ -104,10 +105,12 @@ static void w_fill_list(void)
         lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
         lv_obj_set_height(name, 26);
         char sub[64];
-        snprintf(sub, sizeof sub, "%s  %d дБм", nets[i].secure ? "Защищена" : "Открытая", nets[i].rssi);
+        bool known = settings_wifi_find(nets[i].ssid, NULL, 0);
+        snprintf(sub, sizeof sub, "%s  %d дБм", known ? "Сохранена" : nets[i].secure ? "Защищена" : "Открытая", nets[i].rssi);
         label(b, sub, 0x9CA3AF, WATCH_FONT_SMALL);
         lv_obj_set_user_data(b, (void *)(intptr_t)(i + 1));
-        lv_obj_add_event_cb(b, w_net_cb, LV_EVENT_CLICKED, NULL);
+        lv_obj_add_event_cb(b, w_net_cb, LV_EVENT_SHORT_CLICKED, NULL);          // касание: сохранённая сеть подключается со своим паролем
+        lv_obj_add_event_cb(b, w_net_new_pass_cb, LV_EVENT_LONG_PRESSED, NULL);  // долгое нажатие: ввести пароль заново
     }
 }
 
@@ -115,11 +118,11 @@ static void w_tick(lv_timer_t *t)
 {
     LV_UNUSED(t);
     if (!w_scr) return;
-    char b[192];
+    char b[256];
     switch (wifi_ctl_state()) {
     case WIFI_ST_CONNECTED:  snprintf(b, sizeof b, "Подключено: %s", wifi_ctl_ssid()); lv_obj_set_style_text_color(w_status, lv_color_hex(0x22C55E), 0); break;
     case WIFI_ST_CONNECTING: snprintf(b, sizeof b, "Подключение к %s...", wifi_ctl_ssid()); lv_obj_set_style_text_color(w_status, lv_color_hex(0xF59E0B), 0); break;
-    case WIFI_ST_FAILED:     snprintf(b, sizeof b, "Не удалось подключиться к %s. Проверьте пароль.", wifi_ctl_ssid()); lv_obj_set_style_text_color(w_status, lv_color_hex(0xEF4444), 0); break;
+    case WIFI_ST_FAILED:     snprintf(b, sizeof b, "Не удалось подключиться к %s. Проверьте пароль (долгое нажатие на сеть - ввести заново).", wifi_ctl_ssid()); lv_obj_set_style_text_color(w_status, lv_color_hex(0xEF4444), 0); break;
     default:                 snprintf(b, sizeof b, "Not connected"); lv_obj_set_style_text_color(w_status, lv_color_hex(0x9CA3AF), 0); break;
     }
     if (strcmp(lv_label_get_text(w_status), b) != 0) lv_label_set_text(w_status, b);
@@ -193,8 +196,21 @@ static void w_net_cb(lv_event_t *e)
     int n = wifi_ctl_results(nets, WIFI_NETS_MAX);
     if (idx < 0 || idx >= n) return;
     snprintf(w_pick, sizeof w_pick, "%s", nets[idx].ssid);
+    char saved[SETTINGS_PASS_MAX];
+    if (settings_wifi_find(w_pick, saved, sizeof saved)) { wifi_ctl_connect(w_pick, saved); return; }   // пароль этой сети уже известен
     if (nets[idx].secure) { open_password(); return; }
     wifi_ctl_connect(w_pick, "");
+}
+
+// Долгое нажатие на сеть: показать ввод пароля, даже если он сохранён (пароль на роутере сменили).
+static void w_net_new_pass_cb(lv_event_t *e)
+{
+    int idx = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_target_obj(e)) - 1;
+    wifi_net_t nets[WIFI_NETS_MAX];
+    int n = wifi_ctl_results(nets, WIFI_NETS_MAX);
+    if (idx < 0 || idx >= n || !nets[idx].secure) return;
+    snprintf(w_pick, sizeof w_pick, "%s", nets[idx].ssid);
+    open_password();
 }
 
 // цветной код: пароль Wi-Fi вводится сеткой цветов, без клавиатуры (формат: colorcode.h, tools/colorcode.py)
@@ -238,8 +254,7 @@ static void open_wifi_cb(lv_event_t *e)
     lv_obj_set_height(w_list, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(w_list, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(w_list, 8, 0);
-    char s[SETTINGS_SSID_MAX];
-    if (settings_wifi_get(s, sizeof s, NULL, 0)) button(body, "Забыть сохранённую сеть", 0x6B7280, w_forget_cb, NULL);
+    if (wifi_ctl_ssid()[0] && settings_wifi_find(wifi_ctl_ssid(), NULL, 0)) button(body, "Забыть эту сеть", 0x6B7280, w_forget_cb, NULL);
     w_timer = lv_timer_create(w_tick, 300, NULL);
     w_scan_cb(NULL);
     w_tick(NULL);

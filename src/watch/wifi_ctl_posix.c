@@ -62,7 +62,7 @@ void wifi_ctl_connect(const char *ssid, const char *pass)
 void wifi_ctl_forget(void)
 {
     init_once();
-    settings_wifi_clear();
+    settings_wifi_remove(g_ssid);
     g_ssid[0] = '\0';
     g_state = WIFI_ST_IDLE;
 }

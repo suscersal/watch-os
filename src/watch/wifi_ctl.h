@@ -23,6 +23,6 @@ void         wifi_ctl_scan(void);                              // запусти
 bool         wifi_ctl_scanning(void);
 int          wifi_ctl_results(wifi_net_t *out, int max);       // найденные сети, самые сильные первыми
 void         wifi_ctl_connect(const char *ssid, const char *pass);   // pass может быть "" для открытой сети; при успехе сеть сохраняется в settings
-void         wifi_ctl_forget(void);                            // отключиться и удалить сохранённую сеть
+void         wifi_ctl_forget(void);                            // отключиться и забыть текущую сеть (пароли остальных сохранённых сетей остаются)
 wifi_state_t wifi_ctl_state(void);
 const char  *wifi_ctl_ssid(void);                              // имя сети, к которой подключены или подключаемся ("" если нет)

@@ -240,7 +240,11 @@ void wifi_ctl_connect(const char *ssid, const char *pass)
 
 void wifi_ctl_forget(void)
 {
-    settings_wifi_clear();
+    // Забываем только текущую сеть: пароли остальных сохранённых сетей остаются.
+    char cur[33];
+    snprintf(cur, sizeof cur, "%s", s_ssid);
+    if (!cur[0]) settings_wifi_get(cur, sizeof cur, NULL, 0);
+    settings_wifi_remove(cur);
     s_user_req = false;
     s_want_conn = false;
     s_state = WIFI_ST_IDLE;

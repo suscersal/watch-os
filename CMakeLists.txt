@@ -111,6 +111,15 @@ target_include_directories(watch_timesync_test PRIVATE ${PROJECT_SOURCE_DIR}/src
 target_link_libraries(watch_timesync_test ${CJSON_LIB} m)
 add_custom_target(timesync_test COMMAND watch_timesync_test DEPENDS watch_timesync_test VERBATIM)
 
+# Несколько сохранённых Wi-Fi сетей (settings.c): без LVGL, с AddressSanitizer/UBSan:
+#   cmake --build build --target settings_wifi_test
+add_executable(watch_settings_wifi_test EXCLUDE_FROM_ALL tests/settings_wifi_test.c src/watch/settings.c src/watch/fs_posix.c ${CJSON_SRC})
+target_compile_options(watch_settings_wifi_test PRIVATE -g -Wall -Wextra -fsanitize=address,undefined)
+target_link_options(watch_settings_wifi_test PRIVATE -fsanitize=address,undefined)
+target_include_directories(watch_settings_wifi_test PRIVATE ${PROJECT_SOURCE_DIR}/src ${CJSON_INC})
+target_link_libraries(watch_settings_wifi_test ${CJSON_LIB} m)
+add_custom_target(settings_wifi_test COMMAND watch_settings_wifi_test DEPENDS watch_settings_wifi_test VERBATIM)
+
 # Постоянные токены сопряжения (paired.c): без LVGL, с AddressSanitizer/UBSan. Тест пишет paired_dir/ в текущей папке:
 #   cmake --build build --target paired_test
 add_executable(watch_paired_test EXCLUDE_FROM_ALL tests/paired_test.c src/watch/paired.c src/watch/fs_posix.c src/watch/sha256.c ${CJSON_SRC})

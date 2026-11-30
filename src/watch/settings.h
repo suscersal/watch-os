@@ -20,9 +20,16 @@ bool        settings_set_api_key(const char *key);  // "" - удалить
 
 #define SETTINGS_SSID_MAX 33
 #define SETTINGS_PASS_MAX 65
-bool settings_wifi_get(char *ssid, size_t ssid_n, char *pass, size_t pass_n);   // false, если сеть не сохранена
-void settings_wifi_set(const char *ssid, const char *pass);
-void settings_wifi_clear(void);
+// Сохранённые сети (до SETTINGS_WIFI_MAX), самая свежая - первая. Новая сеть не вытесняет старые: пароли хранятся все,
+// при переполнении удаляется самая давняя.
+#define SETTINGS_WIFI_MAX 8
+bool settings_wifi_get(char *ssid, size_t ssid_n, char *pass, size_t pass_n);   // самая свежая сеть; false, если нет сохранённых
+void settings_wifi_set(const char *ssid, const char *pass);                      // добавить или обновить пароль; сеть становится самой свежей
+int  settings_wifi_count(void);
+bool settings_wifi_entry(int i, char *ssid, size_t ssid_n, char *pass, size_t pass_n);   // i = 0 - самая свежая
+bool settings_wifi_find(const char *ssid, char *pass, size_t pass_n);            // пароль сохранённой сети; pass может быть NULL
+void settings_wifi_remove(const char *ssid);                                     // забыть одну сеть
+void settings_wifi_clear(void);                                                  // забыть все
 
 // Уведомления с телефона: часы слушают порт в фоне, телефон входит постоянным кодом (только MESSAGE и TIME).
 bool        settings_notify_on(void);
