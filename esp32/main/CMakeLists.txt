@@ -26,4 +26,5 @@ set(FS_STAGE ${CMAKE_BINARY_DIR}/fs_image)
 file(REMOVE_RECURSE ${FS_STAGE})
 file(COPY ${WATCH_ROOT}/apps DESTINATION ${FS_STAGE})
 file(COPY ${WATCH_ROOT}/packages DESTINATION ${FS_STAGE})
+file(COPY ${WATCH_ROOT}/assets/blob DESTINATION ${FS_STAGE}/assets)   # кадры и музыка приложения «Блоб»
 littlefs_create_partition_image(storage ${FS_STAGE} FLASH_IN_PROJECT)
