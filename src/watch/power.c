@@ -28,6 +28,7 @@ static bool      g_raise = true;    // будить экран при подъё
 static bool      g_aod;             // вместо выключения по бездействию показывать AOD
 static lv_obj_t *g_aod_lbl;
 static int       g_aod_min = -1;   // минута, для которой нарисовано время
+static bool      g_keep_awake;      // идёт долгая операция: бездействие не гасит экран
 static bool      g_forced_off;      // экран выключен кнопкой: таймер бездействия его не включает
 static void      (*g_backend)(int);
 static void      (*g_wake_cb)(void);
@@ -133,6 +134,7 @@ static void tick_cb(lv_timer_t *t)
     }
     uint32_t idle = lv_display_get_inactive_time(NULL) / 1000;
     state_t want = ST_ON;
+    if (g_keep_awake && !g_forced_off) lv_display_trigger_activity(NULL);   // сбрасываем счётчик бездействия, пока идёт операция
     if (g_forced_off) want = ST_OFF;
     else if (g_off_s && idle >= (uint32_t)g_off_s)      want = g_aod ? ST_AOD : ST_OFF;
     else if (g_dim_s && idle >= (uint32_t)g_dim_s) want = ST_DIM;
@@ -260,3 +262,10 @@ void power_wake(void)
 }
 
 void power_set_wake_cb(void (*cb)(void)) { g_wake_cb = cb; }
+
+void power_keep_awake(bool on)
+{
+    if (on == g_keep_awake) return;
+    g_keep_awake = on;
+    if (on && !g_forced_off) { lv_display_trigger_activity(NULL); set_state(ST_ON); }   // не power_wake(): wake_cb (циферблат) тут не нужен
+}

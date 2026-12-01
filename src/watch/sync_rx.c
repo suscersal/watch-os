@@ -49,10 +49,12 @@ typedef struct {
     // обновление прошивки: образ идёт прямо в неактивный OTA-слот
     bool     fw_active;
     uint32_t fw_size, fw_crc, fw_recv, fw_run;
-    int      fw_pct;                // последний объявленный процент приёма прошивки
     bool resource_active;
     uint8_t resource_id;
     uint32_t resource_size, resource_crc, resource_recv;
+
+    // для полосы прогресса на экране
+    int xk, xp;                  // sync_xfer_t и процент
 } sess_t;
 
 static sess_t        S;
@@ -88,8 +90,30 @@ static void send_frame(uint8_t type, const uint8_t *data, size_t n)
 static void send_ok(uint8_t req, uint8_t status) { uint8_t p[2] = { req, status }; send_frame(SYNC_T_OK, p, 2); }
 static void send_err(uint8_t req, uint8_t code)  { uint8_t p[2] = { req, code };   send_frame(SYNC_T_ERR, p, 2); }
 
+sync_xfer_t sync_rx_xfer(void) { return (sync_xfer_t)S.xk; }
+int         sync_rx_percent(void) { return S.xp; }
+
+// Событие только при смене процента: за передачу их не больше ста.
+static void xfer_progress(sync_xfer_t k, uint32_t done, uint32_t total)
+{
+    int pct = total ? (int)((uint64_t)done * 100 / total) : 0;
+    if (pct > 100) pct = 100;
+    if (S.xk == (int)k && S.xp == pct) return;
+    S.xk = (int)k; S.xp = pct;
+    emit(SYNC_EV_PROGRESS);
+}
+
+// Передача оборвана или закончена: полоса прячется. Для вида k, только если он и шёл.
+static void xfer_clear(sync_xfer_t k)
+{
+    if (S.xk != (int)k) return;
+    S.xk = SYNC_XFER_NONE; S.xp = 0;
+    emit(SYNC_EV_PROGRESS);
+}
+
 static void photo_reset(void)
 {
+    if (S.photo_active) xfer_clear(SYNC_XFER_PHOTO);
     free(S.buf);
     S.buf = NULL;
     S.photo_active = false;
@@ -98,6 +122,7 @@ static void photo_reset(void)
 
 static void audio_reset(bool remove_file)
 {
+    if (S.audio_active) xfer_clear(SYNC_XFER_AUDIO);
     if (S.audio_active && remove_file && S.a_path[0]) { fs_remove(S.a_path); fs_remove(S.a_cover); }
     S.audio_active = false;
     S.a_recv = 0;
@@ -118,6 +143,7 @@ static const char *resource_path(uint8_t id)
 
 static void resource_reset(bool remove_tmp)
 {
+    if (S.resource_active) xfer_clear(SYNC_XFER_RESOURCE);
     if (S.resource_active && remove_tmp) {
         const char *path = resource_path(S.resource_id);
         if (path) { char tmp[180]; snprintf(tmp, sizeof tmp, "%s.ota.tmp", path); fs_remove(tmp); }
@@ -142,6 +168,7 @@ static void on_resource_begin(void)
     S.resource_active = true; S.resource_id = id; S.resource_size = size;
     S.resource_crc = crc; S.resource_recv = 0;
     send_ok(SYNC_T_RESOURCE_BEGIN, SYNC_S_READY);
+    xfer_progress(SYNC_XFER_RESOURCE, 0, size);
 }
 
 static void on_resource_end(void)
@@ -164,13 +191,10 @@ static void on_resource_end(void)
 
 static void fw_reset(void)
 {
-    if (S.fw_active) ota_abort();
+    if (S.fw_active) { ota_abort(); xfer_clear(SYNC_XFER_FW); }
     S.fw_active = false;
     S.fw_recv = 0;
-    S.fw_pct = 0;
 }
-
-int sync_rx_fw_percent(void) { return S.fw_pct; }
 
 void sync_rx_open(const char *code, const sync_io_t *io)
 {
@@ -302,6 +326,7 @@ static void on_photo_begin(void)
     S.photo_active = true;
     S.id = id; S.taken = taken; S.thumb_n = tn; S.full_n = fn; S.crc = crc; S.recv = 0;
     send_ok(SYNC_T_PHOTO_BEGIN, SYNC_S_READY);
+    xfer_progress(SYNC_XFER_PHOTO, 0, tn + fn);
 }
 
 static void on_photo_end(void)
@@ -357,6 +382,7 @@ static void on_audio_begin(void)
     S.audio_active = true;
     S.a_size = size; S.a_crc = crc; S.a_recv = 0; S.a_run = 0;
     send_ok(SYNC_T_AUDIO_BEGIN, SYNC_S_READY);
+    xfer_progress(SYNC_XFER_AUDIO, 0, size);
 }
 
 static void on_audio_cover(void)
@@ -396,9 +422,9 @@ static void on_fw_begin(void)
     audio_reset(true);
     if (!ota_begin(size)) { send_err(SYNC_T_FW_BEGIN, SYNC_E_STORAGE); return; }
     S.fw_active = true;
-    S.fw_size = size; S.fw_crc = crc; S.fw_recv = 0; S.fw_run = 0; S.fw_pct = 0;
+    S.fw_size = size; S.fw_crc = crc; S.fw_recv = 0; S.fw_run = 0;
     send_ok(SYNC_T_FW_BEGIN, SYNC_S_READY);
-    emit(SYNC_EV_FW_PROGRESS);          // экран часов покажет полосу с 0%
+    xfer_progress(SYNC_XFER_FW, 0, size);          // экран часов покажет полосу с 0%
 }
 
 static void on_fw_end(void)
@@ -408,9 +434,9 @@ static void on_fw_end(void)
     int e = ota_end();                  // проверка образа и выбор слота; после этого дескриптор приёма закрыт
     S.fw_active = false;
     S.fw_recv = 0;
-    S.fw_pct = 100;
     if (e != OTA_OK) { send_err(SYNC_T_FW_END, e == OTA_E_FORMAT ? SYNC_E_FORMAT : SYNC_E_STORAGE); return; }
     send_ok(SYNC_T_FW_END, 0);
+    xfer_progress(SYNC_XFER_FW, 1, 1);             // 100%: полоса остаётся до перезагрузки
     emit(SYNC_EV_FIRMWARE);
     ota_restart_soon();
 }
@@ -532,23 +558,25 @@ bool sync_rx_feed(const uint8_t *d, size_t n)
             if (!fs_append_file(S.a_path, d, take)) { send_err(S.type, SYNC_E_STORAGE); audio_reset(true); g_why = "storage write failed"; return false; }
             S.a_run = crc32_update(S.a_run, d, take);
             S.a_recv += (uint32_t)take;
+            xfer_progress(SYNC_XFER_AUDIO, S.a_recv, S.a_size);
         } else if (S.type == SYNC_T_RESOURCE_DATA) {
             if (S.resource_recv + take > S.resource_size) { send_err(S.type, SYNC_E_TOO_BIG); resource_reset(true); g_why = "resource data overflow"; return false; }
             char tmp[180]; snprintf(tmp, sizeof tmp, "%s.ota.tmp", resource_path(S.resource_id));
             if (!fs_append_file(tmp, d, take)) { send_err(S.type, SYNC_E_STORAGE); resource_reset(true); g_why = "resource write failed"; return false; }
             S.resource_recv += (uint32_t)take;
+            xfer_progress(SYNC_XFER_RESOURCE, S.resource_recv, S.resource_size);
         } else if (S.type == SYNC_T_FW_DATA) {
             if (S.fw_recv + take > S.fw_size) { send_err(S.type, SYNC_E_TOO_BIG); fw_reset(); g_why = "firmware data overflow"; return false; }
             int e = ota_write(d, take);
             if (e != OTA_OK) { send_err(S.type, e == OTA_E_FORMAT ? SYNC_E_FORMAT : SYNC_E_STORAGE); fw_reset(); g_why = "firmware write failed"; return false; }
             S.fw_run = crc32_update(S.fw_run, d, take);
             S.fw_recv += (uint32_t)take;
-            int pct = S.fw_size ? (int)((uint64_t)S.fw_recv * 100 / S.fw_size) : 0;
-            if (pct != S.fw_pct) { S.fw_pct = pct; emit(SYNC_EV_FW_PROGRESS); }
+            xfer_progress(SYNC_XFER_FW, S.fw_recv, S.fw_size);
         } else if (S.type == SYNC_T_PHOTO_DATA) {
             if (S.recv + take > S.thumb_n + S.full_n) { send_err(S.type, SYNC_E_TOO_BIG); photo_reset(); g_why = "photo data overflow"; return false; }
             memcpy(S.buf + S.recv, d, take);
             S.recv += (uint32_t)take;
+            xfer_progress(SYNC_XFER_PHOTO, S.recv, S.thumb_n + S.full_n);
         } else {
             memcpy(S.payload + S.got, d, take);
         }

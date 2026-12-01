@@ -42,6 +42,7 @@ src/watch/            ядро (общее для ПК и ESP32):
   music_app, recorder_app, timer_app   приложения «Музыка» (плеер, громкость, очередь), «Диктофон», «Таймер» (прогресс по рамке экрана)
   stopwatch_app, alarm_app   «Секундомер» (круги, лучший/худший цветом; идёт и при закрытом приложении) и «Будильник» (до 8 штук, дни недели, отложить на 5 мин; data/alarms.json; звонит поверх блокировки)
   jpeg_img   раскодирование JPEG в RGB565 (галерея и виджет image)
+  update_note   после перезагрузки с новой прошивкой показывает «Обновлено до …» (или что загрузчик откатился на прежнюю)
   gallery_app, photos   галерея: сетка миниатюр, просмотр, свайп, удаление; хранилище data/photos
   sync_app, sync_net_posix, sync_rx, clock   приём фото и времени с телефона/ПК по Wi-Fi (docs/sync-protocol.md)
   fs_posix, net_curl, plat_posix   слой под ПК (libcurl); для ESP32 net/plat лежат в esp32/main/
@@ -49,6 +50,7 @@ src/watch/            ядро (общее для ПК и ESP32):
   fonts/              шрифты 14/20/28 с кириллицей (см. fonts/README.md)
 apps/                 примеры приложений (manifest.json + app.json), формат: docs/app-format.md
 tests/smoke.c         автоматическая проверка ядра на виртуальном экране (ASan/UBSan)
+tests/progress_rx_test.c    процент приёма (прошивка, музыка, фото) и текст сообщения после обновления
 tests/gallery_sync_test.c   протокол, TCP-приём, галерея, проверка цветов пикселей (нужны Python 3 + Pillow)
 tools/sync_client.py  отправка фото и времени с компьютера (если нет Android-приложения)
 android/              приложение Watch Sync (Kotlin), сборка APK в GitHub Actions: android/README.md

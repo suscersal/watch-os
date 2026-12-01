@@ -8,6 +8,7 @@
 //    она упала или зависла и сработал сторожевой таймер, загрузчик сам вернёт прежнюю. Рабочую подтверждает таймер ниже.
 // Запись идёт через буфер 4 КБ: TCP присылает куски по ~1.4 КБ, а каждая запись во флеш на время останавливает кэш.
 #include "ota_esp.h"
+#include <stdio.h>
 #include <string.h>
 #include "esp_app_format.h"
 #include "esp_log.h"
@@ -26,6 +27,7 @@ static esp_ota_handle_t       s_h;
 static bool                   s_open;
 static uint8_t                s_stage[STAGE];
 static size_t                 s_n, s_total;
+static char                   s_new_ver[32];                   // версия принимаемого образа (для сообщения после перезагрузки)
 
 // Первые байты образа: заголовок (24), заголовок первого сегмента (8), затем esp_app_desc_t.
 static int check_header(const uint8_t *b, size_t n)
@@ -43,6 +45,7 @@ static int check_header(const uint8_t *b, size_t n)
         ESP_LOGW(TAG, "чужой проект: %.32s вместо %.32s", nd.project_name, cur.project_name);
         return OTA_E_FORMAT;
     }
+    snprintf(s_new_ver, sizeof s_new_ver, "%.31s", nd.version);
     ESP_LOGI(TAG, "принимаю образ %.32s %.32s", nd.project_name, nd.version);
     return OTA_OK;
 }
@@ -129,7 +132,9 @@ static bool hw_running_sha256(uint32_t len, uint8_t out[32])
     return true;
 }
 
-static const ota_hw_t HW = { hw_begin, hw_write, hw_end, hw_abort, hw_restart_soon, hw_running_sha256 };
+static void hw_incoming_version(char *out, size_t n) { snprintf(out, n, "%s", s_new_ver); }
+
+static const ota_hw_t HW = { hw_begin, hw_write, hw_end, hw_abort, hw_restart_soon, hw_running_sha256, hw_incoming_version };
 
 static void valid_cb(void *arg)
 {

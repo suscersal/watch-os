@@ -10,6 +10,7 @@
 #include "watch/storage.h"
 #include "watch/sync_net.h"
 #include "watch/power.h"
+#include "watch/update_note.h"
 #include "watch/ws_style.h"
 #include "watch/music_app.h"
 #include "watch/recorder_app.h"
@@ -157,6 +158,7 @@ void watch_launcher_create(void)
     storage_init(WATCH_ROOT "data");         // хранилище приложений; папка data/ приложениям недоступна
     printf("LTRACE 5 ok: storage_init\n");
     power_init(WATCH_ROOT "data");
+    update_note_init(WATCH_ROOT "data");     // сообщение «Обновлено до …» после перезагрузки с новой прошивкой
     printf("LTRACE 6 ok: power_init\n");
     battery_init();                          // история заряда для экрана «Батарея»
     music_init(WATCH_ROOT "data");           // музыка: data/music/*.wav
@@ -168,6 +170,7 @@ void watch_launcher_create(void)
     photos_init(WATCH_ROOT "data/photos");   // фото с телефона (Gallery)
     printf("LTRACE 9 ok: photos_init\n");
     app_manager_scan(WATCH_ROOT "apps");   // приложения берутся из папки apps/ (manifest.json у каждого)
+    update_note_check();                   // если только что обновились: тост с версией (или об откате)
     printf("LTRACE 10 ok: app_manager_scan\n");
     build_grid();
     printf("LTRACE 11 ok: build_grid\n");

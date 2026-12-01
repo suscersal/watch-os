@@ -40,6 +40,7 @@ class MainActivity : Activity() {
     private lateinit var codeEdit: EditText
     private lateinit var status: TextView
     private lateinit var progress: ProgressBar
+    private lateinit var percent: TextView
     private lateinit var pickBtn: Button
     private lateinit var timeBtn: Button
     private lateinit var audioBtn: Button
@@ -48,7 +49,6 @@ class MainActivity : Activity() {
     private val REQ_AUDIO = 2
     private val REQ_FW = 3
     private val REQ_FULL = 4
-    private val REQ_RESOURCES = 5
     private lateinit var usbBtn: Button
     private lateinit var keepBox: CheckBox
     private lateinit var fwBtn: Button
@@ -100,6 +100,8 @@ class MainActivity : Activity() {
 
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; visibility = View.INVISIBLE }
         root.addView(progress)
+        percent = text("", 15f, Color.BLACK).apply { visibility = View.GONE }     // «Установка 63%» рядом с полосой
+        root.addView(percent)
         status = text("", 15f).apply { gravity = Gravity.START }
         root.addView(status)
 
@@ -210,11 +212,6 @@ class MainActivity : Activity() {
         startActivityForResult(Intent.createChooser(i, tr("Choose music", "Выбор музыки")), REQ_AUDIO)
     }
 
-    private fun pickResources() {
-        val i = Intent(Intent.ACTION_GET_CONTENT).apply { type = "*/*"; putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true); addCategory(Intent.CATEGORY_OPENABLE) }
-        startActivityForResult(Intent.createChooser(i, tr("Choose resource files", "Выберите файлы ресурсов")), REQ_RESOURCES)
-    }
-
     private fun pickFirmware() {
         val i = Intent(Intent.ACTION_GET_CONTENT).apply { type = "*/*"; addCategory(Intent.CATEGORY_OPENABLE) }
         startActivityForResult(Intent.createChooser(i, tr("Choose watch_os.bin", "Выберите watch_os.bin")), REQ_FW)
@@ -257,7 +254,7 @@ class MainActivity : Activity() {
                 step = "flash"
                 val ef = EspFlasher(p) { say(it) }
                 ef.connect()
-                ef.write(plan) { pct -> runOnUiThread { progress.progress = pct } }
+                ef.write(plan) { pct -> setProgress(pct, tr("Flashing", "Прошивка")) }
                 say(tr("Done. The watch restarts by itself", "Готово. Часы перезагрузятся сами") + (if (keep) tr("; your data is kept.", "; данные сохранены.") else tr(". Set it up again (PIN, apps).", ". Настройте их заново (PIN, приложения).")))
             } catch (e: Exception) {
                 say(tr("Error at $step: ${e.message ?: e.javaClass.simpleName}", "Ошибка на шаге ${stepName(step)}: ${e.message ?: e.javaClass.simpleName}"))
@@ -284,13 +281,19 @@ class MainActivity : Activity() {
         }
         AlertDialog.Builder(this)
             .setTitle(tr("Update firmware?", "Обновить прошивку?"))
-            .setMessage(tr("The watch installs this file and restarts. Keep it above 30% or on the charger and do not close Sync. " +
+            .setMessage(tr("The watch installs this file and restarts. Keep it above 30% or on the charger and do not close Sync (minimizing is fine). " +
                 "If the new firmware does not start, the watch goes back to the old one.\n\n${fileName(uri)}",
-                "Часы установят этот файл и перезагрузятся. Заряд должен быть выше 30% или часы на зарядке; не закрывайте Sync. " +
+                "Часы установят этот файл и перезагрузятся. Заряд должен быть выше 30% или часы на зарядке; не закрывайте Sync (сворачивать можно). " +
                 "Если новая прошивка не запустится, часы вернутся к старой.\n\n${fileName(uri)}"))
-            .setPositiveButton(tr("Update", "Обновить")) { _, _ -> updateFirmware(uri) }
+            .setPositiveButton(tr("Update", "Обновить")) { _, _ -> askNotificationPermission(); updateFirmware(uri) }
             .setNegativeButton(tr("Cancel", "Отмена"), null)
             .show()
+    }
+
+    /** Android 13+: без разрешения процент в шторке не виден, но обновление работает. Запрос не задерживает передачу. */
+    private fun askNotificationPermission() {
+        if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 10)
     }
 
     private fun updateFirmware(uri: Uri) {
@@ -298,7 +301,11 @@ class MainActivity : Activity() {
         var port = portEdit.text.toString().trim().toIntOrNull() ?: 8765
         if (host.contains(":")) { port = host.substringAfter(":").toIntOrNull() ?: port; host = host.substringBefore(":") }
         val code = codeEdit.text.toString().trim()
+        val fwTitle = tr("Updating watch firmware", "Обновление прошивки часов")
+        var ok = false
+        var resultText = ""
         busy(true)
+        TransferService.begin(this, fwTitle)                         // foreground-сервис: приложение можно свернуть, процент виден в шторке
         worker.execute {
             var step = "check"
             try {
@@ -324,44 +331,27 @@ class MainActivity : Activity() {
                     step = "hello"
                     w.hello(code, android.os.Build.MODEL ?: "phone")
                     step = "firmware"
-                    say(tr("Installing firmware (${size / 1024} KB). Keep this screen open.", "Установка прошивки (${size / 1024} КБ). Не закрывайте этот экран."))
+                    say(tr("Installing firmware (${size / 1024} KB). You can minimize the app, but do not close it.", "Установка прошивки (${size / 1024} КБ). Приложение можно свернуть, но не закрывайте его."))
+                    var lastPct = -1
                     w.sendFirmware(size, crc.value, { contentResolver.openInputStream(uri)!! }) { done, total ->
-                        runOnUiThread { progress.progress = (done * 100 / total).toInt() }
+                        val pct = (done * 100 / total).toInt()
+                        if (pct != lastPct) {                        // экран и шторка обновляются только при смене процента
+                            lastPct = pct
+                            setProgress(pct, tr("Installing", "Установка"))
+                            TransferService.update(this, fwTitle, pct)
+                        }
                     }
+                    ok = true
                     say(tr("Firmware installed. The watch restarts in a few seconds and is back in about 10 s.", "Прошивка установлена. Часы перезагрузятся через несколько секунд и вернутся примерно через 10 с."))
                 }
             } catch (e: Exception) {
-                say(tr("Error at $step: ${e.message ?: e.javaClass.simpleName}", "Ошибка на шаге ${stepName(step)}: ${e.message ?: e.javaClass.simpleName}"))
+                resultText = tr("Error at $step: ${e.message ?: e.javaClass.simpleName}", "Ошибка на шаге ${stepName(step)}: ${e.message ?: e.javaClass.simpleName}")
+                say(resultText)
             } finally {
+                if (ok) resultText = tr("Firmware installed. The watch is restarting.", "Прошивка установлена. Часы перезагружаются.")
+                TransferService.end(this, fwTitle, resultText)       // убирает «идёт обновление» и оставляет итог в шторке
                 busy(false)
             }
-        }
-    }
-
-    private fun updateResources(uris: List<Uri>) {
-        val host = hostEdit.text.toString().trim()
-        val port = portEdit.text.toString().trim().toIntOrNull() ?: 8765
-        val code = codeEdit.text.toString().trim()
-        if (host.isEmpty() || code.length != 6) { say(tr("Enter watch address and 6-digit Sync code.", "Введите адрес часов и 6-значный код Sync.")); return }
-        val ids = (0..23).associate { i -> ("f" + i.toString().padStart(2, '0') + ".jpg") to i } + mapOf("music.wav" to 24)
-        val selected = uris.map { uri -> uri to ids[fileName(uri).substringAfterLast('/')] }
-        if (selected.any { it.second == null } || selected.map { it.second }.distinct().size != selected.size) { say(tr("Select only f00.jpg–f23.jpg and music.wav; no duplicates.", "Выберите только f00.jpg–f23.jpg и music.wav; без повторов.")); return }
-        busy(true)
-        worker.execute {
-            try {
-                WatchClient(host, port).use { w ->
-                    w.connect(); w.hello(code, android.os.Build.MODEL ?: "phone")
-                    selected.forEach { pair ->
-                        val uri = pair.first; val id = pair.second!!; var size = 0L; val crc = java.util.zip.CRC32()
-                        contentResolver.openInputStream(uri)!!.use { ins -> val b = ByteArray(65536); while (true) { val n = ins.read(b); if (n < 0) break; if (n > 0) { size += n; crc.update(b, 0, n) } } }
-                        if (size <= 0 || size > Proto.RESOURCE_MAX_BYTES) throw WatchException("invalid resource size")
-                        say(tr("Updating " + fileName(uri), "Обновляю " + fileName(uri)))
-                        w.sendResource(id, size, crc.value, { contentResolver.openInputStream(uri)!! }) { done, total -> runOnUiThread { progress.progress = (done * 100 / total).toInt() } }
-                    }
-                }
-                say(tr("Resources updated. Restart the watch to reload them.", "Ресурсы обновлены. Перезапустите часы."))
-            } catch (e: Exception) { say(tr("Resource update failed: " + (e.message ?: e.javaClass.simpleName), "Ошибка обновления ресурсов: " + (e.message ?: e.javaClass.simpleName))) }
-            finally { busy(false) }
         }
     }
 
@@ -370,7 +360,6 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == REQ_FULL) { if (resultCode == RESULT_OK) data?.data?.let { confirmFull(it) }; return }
         if (requestCode == REQ_FW) { if (resultCode == RESULT_OK) data?.data?.let { confirmFirmware(it) }; return }
-        if (requestCode == REQ_RESOURCES) { if (resultCode == RESULT_OK && data != null) { val us = ArrayList<Uri>(); data.clipData?.let { cl -> for (k in 0 until cl.itemCount) us.add(cl.getItemAt(k).uri) }; if (us.isEmpty()) data.data?.let { us.add(it) }; if (us.isNotEmpty()) updateResources(us) }; return }
         if ((requestCode != REQ_PICK && requestCode != REQ_AUDIO) || resultCode != RESULT_OK || data == null) return
         val uris = ArrayList<Uri>()
         data.clipData?.let { c -> for (k in 0 until c.itemCount) uris.add(c.getItemAt(k).uri) }
@@ -380,6 +369,14 @@ class MainActivity : Activity() {
 
     private fun say(t: String) = runOnUiThread { status.text = t }
 
+    /** Полоса и текст «подпись N%». Зовётся из рабочего потока. */
+    private fun setProgress(pct: Int, label: String = "") = runOnUiThread {
+        val p = pct.coerceIn(0, 100)
+        progress.progress = p
+        percent.text = if (label.isEmpty()) "$p%" else "$label $p%"
+        percent.visibility = View.VISIBLE
+    }
+
     private fun busy(b: Boolean) = runOnUiThread {
         pickBtn.isEnabled = !b
         timeBtn.isEnabled = !b
@@ -387,7 +384,7 @@ class MainActivity : Activity() {
         fwBtn.isEnabled = !b
         usbBtn.isEnabled = !b
         progress.visibility = if (b) View.VISIBLE else View.INVISIBLE
-        if (!b) progress.progress = 0
+        if (!b) { progress.progress = 0; percent.visibility = View.GONE }
     }
 
     private fun run(uris: List<Uri>, audio: Boolean = false) {
@@ -412,10 +409,10 @@ class MainActivity : Activity() {
                     uris.forEachIndexed { index, uri ->
                         say(tr("Converting track ${index + 1} of ${uris.size} ...", "Конвертирую трек ${index + 1} из ${uris.size} ..."))
                         tracks.add(AudioPrep.prepare(this, uri) { p ->
-                            runOnUiThread { progress.progress = ((index + p / 100f) * 100 / uris.size).toInt() }
+                            setProgress(((index + p / 100f) * 100 / uris.size).toInt(), tr("Converting", "Конвертация"))
                         })
                     }
-                    runOnUiThread { progress.progress = 0 }
+                    setProgress(0)
                     step = "connect"
                 }
                 WatchClient(host, port).use { w ->
@@ -446,7 +443,7 @@ class MainActivity : Activity() {
                             say(tr("Track ${index + 1} of ${tracks.size}: ${t.name}", "Трек ${index + 1} из ${tracks.size}: ${t.name}"))
                             step = "track ${index + 1}"
                             val ok = w.sendAudio(t.name, t.file.length(), t.crc, t.cover, { t.file.inputStream() }) { done, total ->
-                                runOnUiThread { progress.progress = ((index + done.toFloat() / total) * 100 / tracks.size).toInt() }
+                                setProgress(((index + done.toFloat() / total) * 100 / tracks.size).toInt(), tr("Sending", "Отправка"))
                             }
                             if (ok) sentA++ else skippedA++
                         }
@@ -464,7 +461,7 @@ class MainActivity : Activity() {
                         val p = PhotoPrep.prepare(this, uri, id)
                         step = "photo ${index + 1}"
                         w.sendPhoto(p.id, p.takenSeconds, p.thumb, p.full) { done, total ->
-                            runOnUiThread { progress.progress = ((index + done.toFloat() / total) * 100 / uris.size).toInt() }
+                            setProgress(((index + done.toFloat() / total) * 100 / uris.size).toInt(), tr("Sending", "Отправка"))
                         }
                         sent++
                     }

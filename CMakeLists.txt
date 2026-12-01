@@ -160,6 +160,17 @@ target_link_libraries(watch_pairing_rx_test ${CJSON_LIB} m)
 file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/pairing_rx_test_run)
 add_custom_target(pairing_rx_test COMMAND $<TARGET_FILE:watch_pairing_rx_test> DEPENDS watch_pairing_rx_test WORKING_DIRECTORY ${CMAKE_BINARY_DIR}/pairing_rx_test_run VERBATIM)
 
+# Процент приёма (прошивка, музыка, фото) и сообщение «Обновлено до …» после перезагрузки (sync_rx.c + update_note.c, остальное заглушки):
+#   cmake --build build --target progress_rx_test
+add_executable(watch_progress_rx_test EXCLUDE_FROM_ALL tests/progress_rx_test.c src/watch/ota.c src/watch/sync_rx.c src/watch/update_note.c src/watch/paired.c src/watch/fs_posix.c src/watch/sha256.c src/watch/crc32.c ${CJSON_SRC})
+target_compile_definitions(watch_progress_rx_test PRIVATE LV_CONF_INCLUDE_SIMPLE)
+target_compile_options(watch_progress_rx_test PRIVATE -g -fsanitize=address,undefined)
+target_link_options(watch_progress_rx_test PRIVATE -fsanitize=address,undefined)
+target_include_directories(watch_progress_rx_test PRIVATE ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/src ${CJSON_INC} $<TARGET_PROPERTY:lvgl,INTERFACE_INCLUDE_DIRECTORIES>)
+target_link_libraries(watch_progress_rx_test ${CJSON_LIB} m)
+file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/progress_rx_test_run)
+add_custom_target(progress_rx_test COMMAND $<TARGET_FILE:watch_progress_rx_test> DEPENDS watch_progress_rx_test WORKING_DIRECTORY ${CMAKE_BINARY_DIR}/progress_rx_test_run VERBATIM)
+
 # Вход в сеть с captive portal (portal.c): разбор форм, куки, редиректы, весь сценарий против поддельного портала
 # tests/portal_mock.py. Без LVGL, с AddressSanitizer/UBSan:
 #   cmake --build build --target portal_test

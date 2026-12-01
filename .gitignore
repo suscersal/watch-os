@@ -22,3 +22,7 @@ android/local.properties
 *.log
 *.bin
 watch-os-full.bin
+
+# Резервные образы флеша (docs/firmware-backup.md)
+backup/
+firmware_backup.bin

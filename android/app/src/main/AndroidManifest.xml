@@ -49,5 +49,11 @@
             android:name=".AiRelayService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- уведомление с процентом при обновлении прошивки: приложение можно свернуть -->
+        <service
+            android:name=".TransferService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
     </application>
 </manifest>

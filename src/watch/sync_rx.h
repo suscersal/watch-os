@@ -20,7 +20,7 @@ typedef enum {
     SYNC_EV_AUDIO,           // принят и сохранён аудиофайл (data/music)
     SYNC_EV_MESSAGE,         // принято уведомление (уже добавлено в messages)
     SYNC_EV_FIRMWARE,        // прошивка принята и проверена: часы сейчас перезагрузятся
-    SYNC_EV_FW_PROGRESS,     // идёт приём прошивки: процент в sync_rx_fw_percent() (событие только при смене процента)
+    SYNC_EV_PROGRESS,        // сменился процент приёма (или передача сброшена): см. sync_rx_xfer() и sync_rx_percent()
     SYNC_EV_PAIRED,          // телефону выдан постоянный токен (список сопряжённых изменился)
     SYNC_EV_DISCONNECTED,
 } sync_event_t;
@@ -37,4 +37,9 @@ void sync_rx_close(void);                                    // сессия з�
 bool sync_rx_feed(const uint8_t *data, size_t n);
 const char *sync_rx_close_reason(void);                     // короткий текст: почему последний кадр закрыл соединение
 bool sync_rx_authenticated(void);
-int  sync_rx_fw_percent(void);                              // 0..100: сколько прошивки принято в текущем сеансе
+
+// Что сейчас принимается и сколько уже принято (для полосы прогресса). SYNC_XFER_NONE - ничего не идёт.
+// После успешной прошивки остаётся SYNC_XFER_FW и 100%: часы сейчас перезагрузятся.
+typedef enum { SYNC_XFER_NONE, SYNC_XFER_FW, SYNC_XFER_AUDIO, SYNC_XFER_PHOTO, SYNC_XFER_RESOURCE } sync_xfer_t;
+sync_xfer_t sync_rx_xfer(void);
+int         sync_rx_percent(void);                           // 0..100

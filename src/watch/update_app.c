@@ -5,9 +5,11 @@
 #include <stdio.h>
 #include <string.h>
 #include "plat.h"
+#include "power.h"
 #include "sync_proto.h"
 #include "sys_ui.h"
 #include "update.h"
+#include "update_note.h"
 #include "update_res.h"
 #include "watch_fonts.h"
 #include "ws_style.h"
@@ -31,6 +33,7 @@ static void deleted_cb(lv_event_t *e)
     scr = status_lbl = bar = btn_check = btn_inst = btn_res = btn_res_inst = NULL;
     g_have = false;
     g_res_have = false;
+    power_keep_awake(false);
 }
 
 static void back_cb(lv_event_t *e)
@@ -117,14 +120,17 @@ static void do_install(void)
     show(bar, true);
     set_status("Подготовка…", WS_TEXT2);               // ota_begin стирает слот: это несколько секунд
     lv_refr_now(NULL);
+    power_keep_awake(true);                            // экран не гаснет, пока идёт обновление
 
     char err[96] = "", msg[192];
     int r = update_install(&g_info, progress_cb, NULL, err, sizeof err);
     if (r == UPD_OK) {
+        update_note_mark();                            // после перезагрузки покажем «Обновлено до …» (или об откате)
         lv_bar_set_value(bar, 100, LV_ANIM_OFF);
         set_status("Готово. Часы перезагрузятся", WS_GREEN);
         return;
     }
+    power_keep_awake(false);
     err_text(r, err, msg, sizeof msg);
     set_status(msg, WS_RED);
     show(bar, false);
