@@ -90,6 +90,7 @@ class AiService : Service() {
     override fun onBind(i: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        WebRender.context = applicationContext   // для страниц, которым нужен JavaScript (браузер на часах)
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "AI bridge", NotificationManager.IMPORTANCE_LOW))
         val n = Notification.Builder(this, CHANNEL)

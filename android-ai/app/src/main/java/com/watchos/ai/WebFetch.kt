@@ -12,6 +12,7 @@ class WebError(val code: Int, msg: String) : Exception(msg)
 /** Загрузка страниц и поиск для браузера на часах (docs/browser.md). Работает под VPN телефона: часы сами в интернет не ходят. */
 object WebFetch {
     private const val MAX_DOWNLOAD = 600_000
+    private const val JS_THRESHOLD = 250     // меньше стольких знаков текста - пробуем выполнить скрипты (WebRender)
     private const val UA = "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
 
     private class Cached(val url: String, val title: String, val chunks: List<String>, val links: List<WebText.Link>)
@@ -32,7 +33,15 @@ object WebFetch {
         var c = synchronized(cache) { cache[url] }
         if (c == null || p == 0) {
             val (html, finalUrl) = get(url)
-            val pg = WebText.simplify(html, finalUrl)
+            var pg = WebText.simplify(html, finalUrl)
+            // Почти пусто, а скриптов много: страница строится JavaScript'ом. Отдаём её WebView и берём что получилось лучше.
+            if (pg.text.length < JS_THRESHOLD && html.contains("<script", true)) {
+                val rendered = WebRender.render(finalUrl)
+                if (rendered != null) {
+                    val r = WebText.simplify(rendered, finalUrl)
+                    if (r.text.length > pg.text.length) pg = r
+                }
+            }
             val text = if (pg.text.isBlank()) "(Empty page)" else pg.text
             c = Cached(url, pg.title.ifEmpty { URI(finalUrl).host ?: url }, WebText.chunks(text), pg.links)
             synchronized(cache) { cache[url] = c }
