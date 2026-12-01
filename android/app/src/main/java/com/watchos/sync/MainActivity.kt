@@ -52,7 +52,6 @@ class MainActivity : Activity() {
     private lateinit var usbBtn: Button
     private lateinit var keepBox: CheckBox
     private lateinit var fwBtn: Button
-    private lateinit var resourceBtn: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -92,8 +91,6 @@ class MainActivity : Activity() {
         root.addView(timeBtn)
         fwBtn = Button(this).apply { text = tr("Update firmware (watch_os.bin)", "Обновить прошивку (watch_os.bin)"); setOnClickListener { pickFirmware() } }
         root.addView(fwBtn)
-        resourceBtn = Button(this).apply { text = tr("Update built-in resources (f00-f23, music.wav)", "Обновить встроенные ресурсы (f00-f23, music.wav)"); setOnClickListener { pickResources() } }
-        root.addView(resourceBtn)
         root.addView(text(tr("Full image over USB (rescue, new partition table, bootloader). Plug the watch into the phone with a USB-C OTG cable.", "Полный образ по USB (восстановление, новая таблица разделов, загрузчик). Подключите часы к телефону кабелем USB-C OTG."), 13f))
         keepBox = CheckBox(this).apply { text = tr("Keep my data (PIN, apps, photos, music, Wi-Fi)", "Сохранить мои данные (PIN, приложения, фото, музыка, Wi-Fi)"); isChecked = true }
         usbBtn = Button(this).apply { text = tr("Flash full image over USB (watch-os-full.bin)", "Прошить полный образ по USB (watch-os-full.bin)"); setOnClickListener { pickFull() } }
@@ -388,7 +385,6 @@ class MainActivity : Activity() {
         timeBtn.isEnabled = !b
         audioBtn.isEnabled = !b
         fwBtn.isEnabled = !b
-        resourceBtn.isEnabled = !b
         usbBtn.isEnabled = !b
         progress.visibility = if (b) View.VISIBLE else View.INVISIBLE
         if (!b) progress.progress = 0

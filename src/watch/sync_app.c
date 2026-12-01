@@ -11,7 +11,7 @@
 #include <stdio.h>
 #include <string.h>
 
-static lv_obj_t *g_launcher, *scr, *status_lbl, *pair_lbl;
+static lv_obj_t *g_launcher, *scr, *status_lbl, *pair_lbl, *fw_bar;
 static int       got_photos;
 
 static void set_status(const char *t, uint32_t color)
@@ -55,11 +55,19 @@ static void on_event(sync_event_t ev, void *ud)
         set_status(t, 0x22C55E);
         break;
     case SYNC_EV_AUDIO:         sys_toast("Аудио получено"); break;
-    case SYNC_EV_FIRMWARE:      set_status("Прошивка установлена. Перезапуск...", 0x22C55E); sys_toast("Прошивка установлена"); break;
+    case SYNC_EV_FW_PROGRESS:
+        if (fw_bar) { lv_obj_remove_flag(fw_bar, LV_OBJ_FLAG_HIDDEN); lv_bar_set_value(fw_bar, sync_rx_fw_percent(), LV_ANIM_OFF); }
+        snprintf(t, sizeof t, "Установка прошивки %d%%\nНе выключайте часы", sync_rx_fw_percent());
+        set_status(t, 0x38BDF8);
+        break;
+    case SYNC_EV_FIRMWARE:
+        if (fw_bar) lv_bar_set_value(fw_bar, 100, LV_ANIM_OFF);
+        set_status("Прошивка установлена. Перезапуск...", 0x22C55E); sys_toast("Прошивка установлена"); break;
     case SYNC_EV_PAIRED:        sys_toast("Телефон сопряжён"); refresh_pair_btn(); break;
     case SYNC_EV_PHOTO_DELETED: sys_toast("Фото удалено телефоном"); break;
     case SYNC_EV_MESSAGE:       break;     // уведомление уже лежит в messages; на экране синхронизации ничего не меняем
     case SYNC_EV_DISCONNECTED:
+        if (fw_bar && sync_rx_fw_percent() < 100) lv_obj_add_flag(fw_bar, LV_OBJ_FLAG_HIDDEN);   // приём оборван: прежняя прошивка цела
         if (sync_net_running()) {
             if (sync_net_last_drop()[0]) { snprintf(t, sizeof t, "Обрыв: %s", sync_net_last_drop()); set_status(t, 0xF59E0B); }
             else set_status(got_photos ? "Готово. Ждём телефон" : "Ждём телефон", 0x9CA3AF);
@@ -73,7 +81,7 @@ static void gone_cb(lv_event_t *e)
     LV_UNUSED(e);
     sync_rx_set_event_cb(NULL, NULL);
     sync_net_stop();
-    scr = status_lbl = pair_lbl = NULL;
+    scr = status_lbl = pair_lbl = fw_bar = NULL;
 }
 
 static void back_cb(lv_event_t *e)
@@ -143,6 +151,12 @@ void sync_app_open(lv_obj_t *launcher)
         }
 
         status_lbl = add_label(body, "Ждём телефон", 0x9CA3AF, NULL);
+        fw_bar = lv_bar_create(body);                    // полоса приёма прошивки (OTA), видна только пока идёт обновление
+        lv_obj_set_size(fw_bar, lv_pct(100), 12);
+        lv_bar_set_range(fw_bar, 0, 100);
+        lv_obj_set_style_bg_color(fw_bar, lv_color_hex(0x2A2A2E), 0);
+        lv_obj_set_style_bg_color(fw_bar, lv_color_hex(0x22C55E), LV_PART_INDICATOR);
+        lv_obj_add_flag(fw_bar, LV_OBJ_FLAG_HIDDEN);
         sync_rx_set_event_cb(on_event, NULL);
     }
     lv_screen_load_anim(scr, LV_SCREEN_LOAD_ANIM_MOVE_LEFT, 200, 0, false);   // лаунчер не удаляем

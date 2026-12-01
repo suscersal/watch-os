@@ -49,6 +49,7 @@ typedef struct {
     // обновление прошивки: образ идёт прямо в неактивный OTA-слот
     bool     fw_active;
     uint32_t fw_size, fw_crc, fw_recv, fw_run;
+    int      fw_pct;                // последний объявленный процент приёма прошивки
     bool resource_active;
     uint8_t resource_id;
     uint32_t resource_size, resource_crc, resource_recv;
@@ -166,7 +167,10 @@ static void fw_reset(void)
     if (S.fw_active) ota_abort();
     S.fw_active = false;
     S.fw_recv = 0;
+    S.fw_pct = 0;
 }
+
+int sync_rx_fw_percent(void) { return S.fw_pct; }
 
 void sync_rx_open(const char *code, const sync_io_t *io)
 {
@@ -392,8 +396,9 @@ static void on_fw_begin(void)
     audio_reset(true);
     if (!ota_begin(size)) { send_err(SYNC_T_FW_BEGIN, SYNC_E_STORAGE); return; }
     S.fw_active = true;
-    S.fw_size = size; S.fw_crc = crc; S.fw_recv = 0; S.fw_run = 0;
+    S.fw_size = size; S.fw_crc = crc; S.fw_recv = 0; S.fw_run = 0; S.fw_pct = 0;
     send_ok(SYNC_T_FW_BEGIN, SYNC_S_READY);
+    emit(SYNC_EV_FW_PROGRESS);          // экран часов покажет полосу с 0%
 }
 
 static void on_fw_end(void)
@@ -403,6 +408,7 @@ static void on_fw_end(void)
     int e = ota_end();                  // проверка образа и выбор слота; после этого дескриптор приёма закрыт
     S.fw_active = false;
     S.fw_recv = 0;
+    S.fw_pct = 100;
     if (e != OTA_OK) { send_err(SYNC_T_FW_END, e == OTA_E_FORMAT ? SYNC_E_FORMAT : SYNC_E_STORAGE); return; }
     send_ok(SYNC_T_FW_END, 0);
     emit(SYNC_EV_FIRMWARE);
@@ -537,6 +543,8 @@ bool sync_rx_feed(const uint8_t *d, size_t n)
             if (e != OTA_OK) { send_err(S.type, e == OTA_E_FORMAT ? SYNC_E_FORMAT : SYNC_E_STORAGE); fw_reset(); g_why = "firmware write failed"; return false; }
             S.fw_run = crc32_update(S.fw_run, d, take);
             S.fw_recv += (uint32_t)take;
+            int pct = S.fw_size ? (int)((uint64_t)S.fw_recv * 100 / S.fw_size) : 0;
+            if (pct != S.fw_pct) { S.fw_pct = pct; emit(SYNC_EV_FW_PROGRESS); }
         } else if (S.type == SYNC_T_PHOTO_DATA) {
             if (S.recv + take > S.thumb_n + S.full_n) { send_err(S.type, SYNC_E_TOO_BIG); photo_reset(); g_why = "photo data overflow"; return false; }
             memcpy(S.buf + S.recv, d, take);
