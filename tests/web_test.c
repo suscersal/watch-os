@@ -39,6 +39,17 @@ int main(void)
     CHECK(!web_parse_page("oops", pg));
     CHECK(web_parse_page("{\"text\":\"x\"}", pg) && pg->chunks == 1 && pg->nlinks == 0);
 
+    // картинки
+    CHECK(web_parse_page("{\"text\":\"x [ф1]\",\"imgs\":[{\"i\":1,\"a\":\"Кот\",\"u\":\"https://i/1.jpg\"},{\"i\":2,\"u\":\"\"}]}", pg) && pg->nimgs == 1 && pg->imgs[0].idx == 1 && !strcmp(pg->imgs[0].alt, "Кот") && !strcmp(pg->imgs[0].url, "https://i/1.jpg"));
+    uint8_t raw[16];
+    CHECK(web_b64_decode("SGVsbG8=", raw, sizeof raw) == 5 && !memcmp(raw, "Hello", 5));
+    CHECK(web_b64_decode("SGVs\nbG8h", raw, sizeof raw) == 6 && !memcmp(raw, "Hello!", 6));
+    CHECK(web_b64_decode("SGVsbG8*", raw, sizeof raw) == 0 && web_b64_decode("SGVsbG8=", raw, 3) == 0);
+    size_t il = 0;
+    uint8_t *im = web_parse_image("{\"w\":1,\"h\":1,\"jpg\":\"/9j/4AAQ\"}", &il);
+    CHECK(im && il == 6 && im[0] == 0xFF && im[1] == 0xD8 && im[2] == 0xFF); free(im);
+    CHECK(!web_parse_image("{\"w\":1}", &il) && !web_parse_image("bad", &il) && il == 0);
+
     // запросы
     char err[96] = "";
     g_reply = "{\"results\":[{\"t\":\"A\",\"s\":\"s\",\"u\":\"https://a\"}]}";
@@ -47,6 +58,9 @@ int main(void)
     g_reply = "{\"title\":\"T\",\"n\":1,\"p\":0,\"text\":\"t\",\"links\":[]}";
     CHECK(web_page("https://a/b?c=1", 2, pg, err, sizeof err));
     CHECK(!strcmp(g_path, "/page") && strstr(g_body, "\"url\":\"https://a/b?c=1\"") && strstr(g_body, "\"p\":2"));
+    g_reply = "{\"w\":1,\"h\":1,\"jpg\":\"/9j/4AAQ\"}";
+    im = web_image("https://i/1.jpg", &il, err, sizeof err);
+    CHECK(im && il == 6 && !strcmp(g_path, "/img") && strstr(g_body, "\"url\":\"https://i/1.jpg\"")); free(im);
     g_reply = NULL;
     CHECK(web_search("x", rs, 8, err, sizeof err) == -1 && !strcmp(err, "Phone app not running"));
     CHECK(!web_page("https://a", 0, pg, err, sizeof err));

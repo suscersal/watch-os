@@ -14,10 +14,14 @@ object WebText {
     const val LINKS_PER_CHUNK = 12
     const val MAX_LINKS = 200
     const val MAX_URL_BYTES = 250      // на часах url до 255 байт с нулём
+    const val MAX_IMAGES = 60
+    const val IMGS_PER_CHUNK = 6
     const val MAX_CHUNKS = 40          // страница длиннее ~60 КБ текста обрезается
 
     class Link(val text: String, val url: String)
-    class Page(val title: String, val text: String, val links: List<Link>)
+    class Img(val alt: String, val url: String)
+    class Page(val title: String, val text: String, val links: List<Link>, val images: List<Img> = emptyList())
+    class ChunkData(val text: String, val links: List<Pair<Int, Link>>, val imgs: List<Pair<Int, Img>>)
     class Result(val title: String, val snippet: String, val url: String)
 
     // ---------- Символы, которые есть в шрифте часов ----------
@@ -68,11 +72,39 @@ object WebText {
     private val reTag = Regex("<[^>]*>")
     private val reSpaces = Regex("[ \\t\\u000B\\u000C\\r]+")
     private val reMarker = Regex("\\[(\\d+)]")
+    private val reImgMarker = Regex("\\[ф(\\d+)]")
+    private val reImg = Regex("<img\\b([^>]*)>", RegexOption.IGNORE_CASE)
+    private val SRC_ATTRS = listOf("data-src", "data-original", "data-lazy-src", "src")
+
+    private fun attr(attrs: String, name: String): String? =
+        Regex("(?<![\\w-])" + name + "\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))", RegexOption.IGNORE_CASE).find(attrs)
+            ?.let { m -> m.groupValues[1].ifEmpty { m.groupValues[2].ifEmpty { m.groupValues[3] } } }
 
     fun simplify(htmlIn: String, baseUrl: String): Page {
         var html = reComment.replace(htmlIn, " ")
         val title = reTitle.find(html)?.groupValues?.get(1)?.let { clean(decodeEntities(reTag.replace(it, " "))) } ?: ""
         html = reDropBlocks.replace(html, " ")
+
+        // Картинки: маркер [фN] в тексте, сами картинки часы грузят по нажатию (/img). Мелочь (значки, пиксели) и svg пропускаются.
+        val images = ArrayList<Img>()
+        val imgByUrl = HashMap<String, Int>()
+        html = reImg.replace(html) { m ->
+            val a = m.groupValues[1]
+            val src = SRC_ATTRS.firstNotNullOfOrNull { n -> attr(a, n)?.takeIf { it.isNotBlank() && !it.trim().startsWith("data:") } }
+            val w = attr(a, "width")?.toIntOrNull()
+            val h = attr(a, "height")?.toIntOrNull()
+            val abs = src?.let { resolve(baseUrl, decodeEntities(it)) }
+            val skip = abs == null || abs.substringBefore('?').lowercase().endsWith(".svg") || (w != null && w < 50) || (h != null && h < 50) ||
+                abs.toByteArray(Charsets.UTF_8).size > MAX_URL_BYTES
+            if (skip) " " else {
+                var n = imgByUrl[abs!!]
+                if (n == null && images.size < MAX_IMAGES) {
+                    val alt = watchSafe(clean(decodeEntities(reTag.replace(attr(a, "alt") ?: "", " "))))
+                    images.add(Img(cutBytes(alt, 70), abs)); n = images.size; imgByUrl[abs] = n
+                }
+                if (n == null) " " else " [ф$n] "
+            }
+        }
 
         // Ссылки: текст + маркер [n]; повтор того же адреса получает тот же номер.
         val links = ArrayList<Link>()
@@ -95,7 +127,7 @@ object WebText {
         html = reBlock.replace(html, "\n")
         html = reTag.replace(html, " ")
         val text = tidy(watchSafe(decodeEntities(html)))
-        return Page(watchSafe(title).trim(), text, links)
+        return Page(watchSafe(title).trim(), text, links, images)
     }
 
     /** Схлопывает пробелы и пустые строки, выбрасывает строки без букв и цифр (остатки вёрстки). */
@@ -179,9 +211,10 @@ object WebText {
         return out.take(MAX_CHUNKS)
     }
 
-    /** Кусок + только его ссылки (не больше LINKS_PER_CHUNK; лишние маркеры убираются). Возвращает текст и список ссылок с их номерами. */
-    fun forChunk(chunk: String, links: List<Link>): Pair<String, List<Pair<Int, Link>>> {
+    /** Кусок + только его ссылки и картинки (не больше LINKS_PER_CHUNK и IMGS_PER_CHUNK; лишние маркеры убираются). */
+    fun forChunk(chunk: String, links: List<Link>, images: List<Img> = emptyList()): ChunkData {
         val used = LinkedHashMap<Int, Link>()
+        val usedImg = LinkedHashMap<Int, Img>()
         var text = reMarker.replace(chunk) { m ->
             val n = m.groupValues[1].toInt()
             val l = links.getOrNull(n - 1)
@@ -192,8 +225,18 @@ object WebText {
                 else -> ""
             }
         }
+        text = reImgMarker.replace(text) { m ->
+            val n = m.groupValues[1].toInt()
+            val im = images.getOrNull(n - 1)
+            when {
+                im == null -> ""
+                usedImg.containsKey(n) -> m.value
+                usedImg.size < IMGS_PER_CHUNK -> { usedImg[n] = im; m.value }
+                else -> ""
+            }
+        }
         text = text.replace(Regex(" {2,}"), " ").replace(" \n", "\n")
-        return text to used.map { it.key to it.value }
+        return ChunkData(text, used.map { it.key to it.value }, usedImg.map { it.key to it.value })
     }
 
     // ---------- Результаты поиска (DuckDuckGo HTML) ----------
@@ -251,12 +294,13 @@ object WebText {
     fun searchJson(rs: List<Result>) =
         "{\"results\":[" + rs.joinToString(",") { "{\"t\":${jstr(it.title)},\"s\":${jstr(it.snippet)},\"u\":${jstr(it.url)}}" } + "]}"
 
-    fun pageJson(title: String, chunks: List<String>, links: List<Link>, p: Int): String {
+    fun pageJson(title: String, chunks: List<String>, links: List<Link>, p: Int, images: List<Img> = emptyList()): String {
         val total = chunks.size
         val idx = p.coerceIn(0, maxOf(0, total - 1))
-        val (text, used) = forChunk(chunks.getOrElse(idx) { "" }, links)
-        return "{\"title\":${jstr(cutBytes(title, 90))},\"n\":$total,\"p\":$idx,\"text\":${jstr(text)},\"links\":[" +
-            used.joinToString(",") { (n, l) -> "{\"i\":$n,\"t\":${jstr(l.text)},\"u\":${jstr(l.url)}}" } + "]}"
+        val c = forChunk(chunks.getOrElse(idx) { "" }, links, images)
+        return "{\"title\":${jstr(cutBytes(title, 90))},\"n\":$total,\"p\":$idx,\"text\":${jstr(c.text)},\"links\":[" +
+            c.links.joinToString(",") { (n, l) -> "{\"i\":$n,\"t\":${jstr(l.text)},\"u\":${jstr(l.url)}}" } + "],\"imgs\":[" +
+            c.imgs.joinToString(",") { (n, im) -> "{\"i\":$n,\"a\":${jstr(im.alt)},\"u\":${jstr(im.url)}}" } + "]}"
     }
 
     /** Обрезает строку до maxBytes в UTF-8, не разрезая символ. */

@@ -63,8 +63,65 @@ bool web_parse_page(const char *json, web_page_t *out)
         copy_str(l->url, sizeof l->url, cJSON_GetObjectItemCaseSensitive(it, "u"));
         if (l->url[0]) out->nlinks++;
     }
+    arr = cJSON_GetObjectItemCaseSensitive(j, "imgs");
+    if (cJSON_IsArray(arr)) cJSON_ArrayForEach(it, arr) {
+        if (out->nimgs >= WEB_MAX_IMGS) break;
+        web_img_t *m = &out->imgs[out->nimgs];
+        const cJSON *i = cJSON_GetObjectItemCaseSensitive(it, "i");
+        m->idx = cJSON_IsNumber(i) ? i->valueint : out->nimgs + 1;
+        copy_str(m->alt, sizeof m->alt, cJSON_GetObjectItemCaseSensitive(it, "a"));
+        copy_str(m->url, sizeof m->url, cJSON_GetObjectItemCaseSensitive(it, "u"));
+        if (m->url[0]) out->nimgs++;
+    }
     cJSON_Delete(j);
     return true;
+}
+
+size_t web_b64_decode(const char *in, uint8_t *out, size_t outn)
+{
+    size_t o = 0;
+    uint32_t acc = 0;
+    int bits = 0;
+    for (const char *p = in; *p; p++) {
+        int v;
+        char c = *p;
+        if (c >= 'A' && c <= 'Z') v = c - 'A';
+        else if (c >= 'a' && c <= 'z') v = c - 'a' + 26;
+        else if (c >= '0' && c <= '9') v = c - '0' + 52;
+        else if (c == '+') v = 62;
+        else if (c == '/') v = 63;
+        else if (c == '=' ) break;
+        else if (c == '\n' || c == '\r' || c == ' ') continue;
+        else return 0;
+        acc = (acc << 6) | (uint32_t)v;
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            if (o >= outn) return 0;
+            out[o++] = (uint8_t)(acc >> bits);
+            acc &= (1u << bits) - 1;
+        }
+    }
+    return o;
+}
+
+uint8_t *web_parse_image(const char *json, size_t *len)
+{
+    *len = 0;
+    cJSON *j = cJSON_Parse(json);
+    if (!j) return NULL;
+    const cJSON *b = cJSON_GetObjectItemCaseSensitive(j, "jpg");
+    uint8_t *out = NULL;
+    if (cJSON_IsString(b) && b->valuestring) {
+        size_t cap = strlen(b->valuestring) / 4 * 3 + 3;
+        out = malloc(cap);
+        if (out) {
+            *len = web_b64_decode(b->valuestring, out, cap);
+            if (*len == 0) { free(out); out = NULL; }
+        }
+    }
+    cJSON_Delete(j);
+    return out;
 }
 
 static char *post_obj(const char *path, cJSON *obj, size_t max, char *err, size_t errn)
@@ -100,6 +157,19 @@ bool web_page(const char *url, int p, web_page_t *out, char *err, size_t errn)
     free(ans);
     if (!ok) snprintf(err, errn, "Bad answer from phone");
     return ok;
+}
+
+uint8_t *web_image(const char *url, size_t *len, char *err, size_t errn)
+{
+    *len = 0;
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddStringToObject(o, "url", url);
+    char *ans = post_obj("/img", o, WEB_IMG_MAX_JSON, err, errn);
+    if (!ans) return NULL;
+    uint8_t *jpg = web_parse_image(ans, len);
+    free(ans);
+    if (!jpg) snprintf(err, errn, "Bad image from phone");
+    return jpg;
 }
 
 bool web_looks_like_url(const char *s)

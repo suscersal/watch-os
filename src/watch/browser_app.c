@@ -1,6 +1,7 @@
 // browser_app.c - Браузер: строка «поиск или адрес» -> список результатов -> страница простым текстом со ссылками.
 // Страницы грузит и упрощает телефон (web.c), часы держат в памяти один кусок текста и его ссылки.
 #include "browser_app.h"
+#include "jpeg_img.h"
 #include "sys_ui.h"
 #include "voice_ui.h"
 #include "watch_fonts.h"
@@ -72,6 +73,64 @@ static void column(lv_obj_t *body)
 }
 
 static void free_ud_cb(lv_event_t *e) { free(lv_event_get_user_data(e)); }   // адрес лежит в malloc-копии, пока жива кнопка
+
+// ---------- Просмотр картинки ----------
+
+static lv_obj_t *g_img_scr;
+static jpeg_img_t *g_img;                  // раскодированная картинка (RGB565); живёт, пока открыт экран
+static struct { char url[WEB_URL_MAX]; char alt[80]; int active; } g_imgreq;
+
+static void img_deleted_cb(lv_event_t *e)
+{
+    LV_UNUSED(e);
+    jpeg_img_free(g_img);
+    g_img = NULL;
+    g_img_scr = NULL;
+}
+
+static void img_back_cb(lv_event_t *e)
+{
+    LV_UNUSED(e);
+    lv_screen_load_anim(g_page_scr ? g_page_scr : g_root, LV_SCREEN_LOAD_ANIM_MOVE_RIGHT, 200, 0, true);   // экран картинки удаляется
+}
+
+static void img_async(void *ud)
+{
+    LV_UNUSED(ud);
+    g_imgreq.active = 0;
+    char err[96] = "";
+    sys_toast("Загружаю фото...");
+    lv_refr_now(NULL);
+    size_t n = 0;
+    uint8_t *jpg = web_image(g_imgreq.url, &n, err, sizeof err);
+    if (!jpg) { sys_toast(err); return; }
+    jpeg_img_t *b = jpeg_img_decode(jpg, n, 4096, 4096);
+    free(jpg);                                              // дальше нужны только пиксели
+    if (!b) { sys_toast("Не удалось показать фото"); return; }
+
+    lv_obj_t *body;
+    lv_obj_t *scr = sys_screen_create("Фото", img_back_cb, &body);
+    lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(body, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(body, 8, 0);
+    lv_obj_t *im = lv_image_create(body);
+    lv_image_set_src(im, &b->dsc);
+    if (g_imgreq.alt[0]) label(body, g_imgreq.alt, COL_DIM, WATCH_FONT_SMALL);
+    if (g_img_scr) lv_obj_delete(g_img_scr);               // на случай, если прошлый экран картинки ещё жив
+    jpeg_img_free(g_img);
+    g_img = b;
+    g_img_scr = scr;
+    lv_obj_add_event_cb(scr, img_deleted_cb, LV_EVENT_DELETE, NULL);
+    lv_screen_load_anim(scr, LV_SCREEN_LOAD_ANIM_MOVE_LEFT, 200, 0, false);                 // страница живёт
+}
+
+static void img_cb(lv_event_t *e)
+{
+    const web_img_t *m = lv_event_get_user_data(e);         // копия в malloc, живёт, пока жива кнопка
+    snprintf(g_imgreq.url, sizeof g_imgreq.url, "%s", m->url);
+    snprintf(g_imgreq.alt, sizeof g_imgreq.alt, "%s", m->alt);
+    if (!g_imgreq.active) { g_imgreq.active = 1; lv_async_call(img_async, NULL); }
+}
 
 // ---------- Страница ----------
 
@@ -159,6 +218,27 @@ static void build_page(const web_page_t *pg, const char *url)
             char *u = strdup(pg->links[i].url);
             lv_obj_add_event_cb(b, link_cb, LV_EVENT_CLICKED, u);
             lv_obj_add_event_cb(b, free_ud_cb, LV_EVENT_DELETE, u);
+        }
+    }
+    if (pg->nimgs > 0) {
+        label(g_page_body, "Фото", COL_DIM, WATCH_FONT_SMALL);
+        for (int i = 0; i < pg->nimgs; i++) {
+            lv_obj_t *b = lv_button_create(g_page_body);
+            lv_obj_set_size(b, lv_pct(100), LV_SIZE_CONTENT);
+            lv_obj_set_style_radius(b, 14, 0);
+            lv_obj_set_style_shadow_width(b, 0, 0);
+            lv_obj_set_style_bg_color(b, lv_color_hex(COL_CARD), 0);
+            lv_obj_set_style_pad_all(b, 10, 0);
+            char t[112];
+            snprintf(t, sizeof t, LV_SYMBOL_IMAGE " [ф%d] %s", pg->imgs[i].idx, pg->imgs[i].alt);
+            lv_obj_t *l = label(b, t, 0x34D399, NULL);
+            lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+            lv_obj_set_height(l, 52);
+            web_img_t *m = malloc(sizeof *m);
+            if (!m) continue;
+            *m = pg->imgs[i];
+            lv_obj_add_event_cb(b, img_cb, LV_EVENT_CLICKED, m);
+            lv_obj_add_event_cb(b, free_ud_cb, LV_EVENT_DELETE, m);
         }
     }
     lv_obj_scroll_to_y(g_page_body, 0, LV_ANIM_OFF);

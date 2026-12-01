@@ -169,6 +169,12 @@ class AiService : Service() {
                         info = "${now()} search: ${q.take(40)}"
                         try { reply(out, 200, WebFetch.search(q)) } catch (e: WebError) { throw ApiError(e.code, e.message ?: "Search failed") }
                     }
+                    req.first.startsWith("POST /img") -> {
+                        val url = try { JSONObject(String(req.second, Charsets.UTF_8)).optString("url").trim() } catch (_: Exception) { "" }
+                        if (url.isEmpty()) { reply(out, 400, "Empty link"); return }
+                        info = "${now()} image: ${url.take(40)}"
+                        try { reply(out, 200, WebFetch.image(url)) } catch (e: WebError) { throw ApiError(e.code, e.message ?: "Image failed") }
+                    }
                     req.first.startsWith("POST /page") -> {
                         val j = try { JSONObject(String(req.second, Charsets.UTF_8)) } catch (_: Exception) { null }
                         val url = j?.optString("url").orEmpty().trim()
