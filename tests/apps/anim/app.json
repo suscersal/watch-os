@@ -1,0 +1,48 @@
+{
+ "start": "main",
+ "vars": {
+  "n": "0"
+ },
+ "screens": {
+  "main": {
+   "title": "Anim",
+   "ui": [
+    {
+     "type": "anim",
+     "src": "f%d.jpg",
+     "count": 4,
+     "delay": 100,
+     "w": 120,
+     "on_click": [
+      {
+       "do": "anim.toggle"
+      },
+      {
+       "do": "audio.toggle"
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "text": "Play",
+     "on_click": [
+      {
+       "do": "audio.play",
+       "file": "tone.wav",
+       "loop": true
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "text": "Stop",
+     "on_click": [
+      {
+       "do": "audio.stop"
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

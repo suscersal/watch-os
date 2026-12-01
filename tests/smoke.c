@@ -197,6 +197,62 @@ static void tools_flow(lv_obj_t *launcher)
     exit_to_launcher(launcher, 8);
 }
 
+// Расширения формата: виджет "anim" (кадры по таймеру, пауза) и действия audio.* (разрешение, своя папка, повтор, остановка при выходе).
+static void anim_flow(lv_obj_t *launcher)
+{
+    app_info_t *a = NULL;
+    for (size_t i = 0; i < app_manager_count(); i++)
+        if (strcmp(app_manager_get(i)->name, "Anim") == 0) a = (app_info_t *)app_manager_get(i);
+    CHECK(a != NULL, "Anim app present");
+    if (!a) return;
+    CHECK((a->perms & PERM_AUDIO) != 0, "manifest permission \"audio\" parsed");
+    app_runtime_launch(a, launcher);
+    pump(30);
+
+    nfound = 0; collect(lv_screen_active(), &lv_image_class);
+    CHECK(nfound == 1, "anim widget builds one image");
+    if (nfound) {
+        lv_obj_t *im = found[0];
+        const void *s0 = lv_image_get_src(im);
+        pump(6);
+        CHECK(lv_image_get_src(im) != s0, "anim shows the next frame");
+        lv_obj_send_event(im, LV_EVENT_CLICKED, NULL); pump(2);     // on_click: anim.toggle + audio.toggle (звук не запущен - его не трогаем)
+        const void *p = lv_image_get_src(im);
+        pump(15);
+        CHECK(lv_image_get_src(im) == p, "anim.toggle pauses");
+        lv_obj_send_event(im, LV_EVENT_CLICKED, NULL); pump(2);
+        p = lv_image_get_src(im);
+        pump(6);
+        CHECK(lv_image_get_src(im) != p, "anim.toggle resumes");
+    }
+
+    // звук: без разрешения не играет, с разрешением играет; чужие пути и не WAV отклоняются
+    a->perms &= ~PERM_AUDIO;
+    run_json("[{\"do\":\"audio.play\",\"file\":\"tone.wav\"}]");
+    CHECK(!audio_is_playing(), "audio.play needs the audio permission");
+    a->perms |= PERM_AUDIO;
+    run_json("[{\"do\":\"audio.play\",\"file\":\"../hello/tone.wav\"},{\"do\":\"audio.play\",\"file\":\"f0.jpg\"}]");
+    CHECK(!audio_is_playing(), "audio.play rejects paths and non-wav files");
+    CHECK(click_text("Play"), "Play clickable");
+    CHECK(audio_is_playing(), "audio.play starts the app's wav");
+    run_json("[{\"do\":\"audio.pause\"}]");
+    CHECK(!audio_is_playing(), "audio.pause");
+    run_json("[{\"do\":\"audio.resume\"}]");
+    CHECK(audio_is_playing(), "audio.resume");
+    pump(90);   // трек ~0.5 с: за 1.8 с он дважды доходит до конца, повтор запускает его снова
+    CHECK(audio_is_playing(), "loop keeps playing");
+    CHECK(click_text("Stop"), "Stop clickable");
+    CHECK(!audio_is_playing(), "audio.stop");
+
+    // звук, запущенный самим приложением, замолкает при выходе из него
+    run_json("[{\"do\":\"audio.play\",\"file\":\"tone.wav\",\"loop\":true}]");
+    CHECK(audio_is_playing(), "audio.play loop");
+    exit_to_launcher(launcher, 8);
+    CHECK(app_runtime_current() == NULL && !audio_is_playing(), "leaving the app stops its audio");
+    pump(30);
+    printf("anim flow done\n");
+}
+
 // Клавиатура: открывается при фокусе, закрывается нажатием вне неё и поля, снова открывается по нажатию на поле.
 static void keyboard_flow(lv_obj_t *launcher)
 {
@@ -383,6 +439,7 @@ int main(void)
     watchface_hide(false);
 
     tools_flow(launcher);
+    anim_flow(launcher);
     keyboard_flow(launcher);
     power_flow(launcher);
     audio_flow();

@@ -1,5 +1,7 @@
 #include "syscalls.h"
 #include "ai.h"
+#include "audio.h"
+#include "ui_renderer.h"
 #include "voice_ui.h"
 #include "storage.h"
 #include "sys_ui.h"
@@ -157,6 +159,64 @@ static void sc_store_remove(app_run_t *r, const cJSON *a)
     storage_remove(r->app->id, key);
 }
 
+// ---- звук: только WAV из папки самого приложения; управлять можно только тем, что запустило это же приложение ----
+#define LOOP_POLL_MS 300
+
+static void loop_cb(lv_timer_t *t)
+{
+    app_run_t *r = lv_timer_get_user_data(t);
+    if (r->loop_path[0] && audio_finished()) audio_play(r->loop_path, 0);   // по кругу
+}
+
+static void loop_stop(app_run_t *r)
+{
+    if (r->loop_timer) { lv_timer_delete(r->loop_timer); r->loop_timer = NULL; }
+    r->loop_path[0] = '\0';
+}
+
+static void sc_audio_play(app_run_t *r, const cJSON *a)
+{
+    const char *f = jstr(a, "file");
+    if (!app_file_name_ok(f, ".wav")) { sys_toast("audio.play: нужен файл .wav из папки приложения"); return; }
+    char path[sizeof r->loop_path];
+    snprintf(path, sizeof path, "%s/%s", r->app->dir, f);   // только своя папка: имя проверено, слэшей и ".." в нём нет
+    loop_stop(r);
+    if (!audio_play(path, 0)) { sys_toast("Не удалось проиграть файл"); return; }
+    r->audio_started = true;
+    if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(a, "loop"))) {
+        snprintf(r->loop_path, sizeof r->loop_path, "%s", path);
+        r->loop_timer = lv_timer_create(loop_cb, LOOP_POLL_MS, r);
+    }
+}
+
+static void sc_audio_stop(app_run_t *r, const cJSON *a)
+{
+    LV_UNUSED(a);
+    if (!r->audio_started) return;
+    loop_stop(r);
+    audio_stop();
+    r->audio_started = false;
+}
+
+static void sc_audio_pause(app_run_t *r, const cJSON *a)  { LV_UNUSED(a); if (r->audio_started) audio_pause(); }
+static void sc_audio_resume(app_run_t *r, const cJSON *a) { LV_UNUSED(a); if (r->audio_started) audio_resume(); }
+static void sc_audio_toggle(app_run_t *r, const cJSON *a)
+{
+    LV_UNUSED(a);
+    if (!r->audio_started) return;
+    if (audio_is_playing()) audio_pause(); else audio_resume();
+}
+
+void sys_app_cleanup(app_run_t *r)
+{
+    loop_stop(r);
+    if (r->audio_started) { audio_stop(); r->audio_started = false; }
+}
+
+static void sc_anim_pause(app_run_t *r, const cJSON *a)  { LV_UNUSED(a); ui_anim_control(r, 1); }
+static void sc_anim_resume(app_run_t *r, const cJSON *a) { LV_UNUSED(a); ui_anim_control(r, 0); }
+static void sc_anim_toggle(app_run_t *r, const cJSON *a) { LV_UNUSED(a); ui_anim_control(r, 2); }
+
 // Подтверждение: показывает системное окно; при OK выполняет on_yes.
 static struct { app_run_t *r; const cJSON *yes; } pend_confirm;
 
@@ -192,6 +252,14 @@ static const sys_entry_t table[] = {
     {"store.get",    PERM_STORAGE, false, sc_store_get},
     {"store.set",    PERM_STORAGE, false, sc_store_set},
     {"store.remove", PERM_STORAGE, false, sc_store_remove},
+    {"audio.play",   PERM_AUDIO,   false, sc_audio_play},
+    {"audio.stop",   PERM_AUDIO,   false, sc_audio_stop},
+    {"audio.pause",  PERM_AUDIO,   false, sc_audio_pause},
+    {"audio.resume", PERM_AUDIO,   false, sc_audio_resume},
+    {"audio.toggle", PERM_AUDIO,   false, sc_audio_toggle},
+    {"anim.pause",   0,            false, sc_anim_pause},
+    {"anim.resume",  0,            false, sc_anim_resume},
+    {"anim.toggle",  0,            false, sc_anim_toggle},
 };
 
 void sys_run_actions(app_run_t *r, const cJSON *actions)

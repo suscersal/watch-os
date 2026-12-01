@@ -4,6 +4,8 @@
 #include "sys_ui.h"
 #include "tables.h"
 #include "ui_renderer.h"
+#include "syscalls.h"
+#include <strings.h>
 #include "vars.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -103,10 +105,24 @@ void app_nav_back(app_run_t *r)
     // первый экран: выходим в лаунчер, экран приложения удаляется
     ai_session_reset();   // очищаем контекст при выходе в лаунчер
     sys_confirm_close();
+    sys_app_cleanup(r);   // звук приложения не должен играть после выхода
     g_run = NULL;
     lv_screen_load_anim(g_launcher, sys_exit_anim(), 200, 0, true);
     lv_timer_t *t = lv_timer_create(free_run_cb, 500, r);
     lv_timer_set_repeat_count(t, 1);
+}
+
+bool app_file_name_ok(const char *s, const char *ext)
+{
+    size_t n = s ? strlen(s) : 0;
+    if (n < 5 || n > 40 || s[0] == '.') return false;
+    for (size_t i = 0; i < n; i++) {
+        char ch = s[i];
+        if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-' || ch == '.')) return false;
+    }
+    if (strstr(s, "..")) return false;
+    const char *e = strrchr(s, '.');
+    return e && ext && strcasecmp(e, ext) == 0;
 }
 
 void app_refresh_bindings(app_run_t *r)

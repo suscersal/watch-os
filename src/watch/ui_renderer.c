@@ -22,7 +22,13 @@
 #define IMG_PER_SCREEN 3                     // картинок на экран
 #define IMG_BYTES_MAX  (512u * 1024)         // всего раскодированных пикселей на экран
 
-typedef struct { app_run_t *r; int count; bool over; int imgs; size_t img_bytes; } bctx_t;
+#define ANIM_FRAMES_MAX 32                  // кадров в анимации
+#define ANIM_FILE_MAX   (64u * 1024)         // размер одного кадра (JPEG)
+#define ANIM_DATA_MAX   (256u * 1024)        // все сжатые кадры анимации
+#define ANIM_DELAY_MIN  40
+#define ANIM_DELAY_MAX  2000
+
+typedef struct { app_run_t *r; int count; bool over; int imgs; size_t img_bytes; int anims; } bctx_t;
 
 static const char *jstr(const cJSON *o, const char *k)
 {
@@ -448,6 +454,152 @@ static void add_image(bctx_t *c, lv_obj_t *parent, const cJSON *n, bool in_row)
     }
 }
 
+// ---- анимация: кадры JPEG из папки приложения сменяют друг друга по таймеру ----
+// В памяти лежат сжатые кадры (несколько КБ каждый), раскодирован всегда один: при смене кадра новый раскодируется, прежний освобождается.
+typedef struct {
+    app_run_t   *r;
+    lv_obj_t    *img;
+    lv_timer_t  *timer;
+    uint8_t     *data[ANIM_FRAMES_MAX];
+    size_t       len[ANIM_FRAMES_MAX];
+    int          n, cur;
+    bool         paused;
+    jpeg_img_t  *shown;
+} anim_t;
+
+static void anim_show(anim_t *a, int i)
+{
+    jpeg_img_t *b = jpeg_img_decode(a->data[i], a->len[i], IMG_SRC_MAX, IMG_SRC_MAX);
+    if (!b) return;                                   // кадр не раскодировался: остаёмся на прежнем
+    lv_image_set_src(a->img, &b->dsc);
+    jpeg_img_free(a->shown);
+    a->shown = b;
+}
+
+static void anim_tick(lv_timer_t *t)
+{
+    anim_t *a = lv_timer_get_user_data(t);
+    a->cur = (a->cur + 1) % a->n;
+    anim_show(a, a->cur);
+}
+
+static void anim_free_cb(lv_event_t *e)
+{
+    anim_t *a = lv_event_get_user_data(e);
+    if (a->timer) lv_timer_delete(a->timer);
+    if (a->r && a->r->anim == a) a->r->anim = NULL;
+    jpeg_img_free(a->shown);
+    for (int i = 0; i < a->n; i++) free(a->data[i]);
+    free(a);
+}
+
+void ui_anim_control(app_run_t *r, int mode)
+{
+    anim_t *a = r ? r->anim : NULL;
+    if (!a || !a->timer) return;
+    bool pause = mode == 1 || (mode == 2 && !a->paused);
+    if (pause == a->paused) return;
+    a->paused = pause;
+    if (pause) lv_timer_pause(a->timer); else lv_timer_resume(a->timer);
+}
+
+// Шаблон имени кадра: ровно один "%d" (можно "%02d", "%03d"), больше ничего с "%".
+static bool anim_pattern_ok(const char *p)
+{
+    if (!p || strlen(p) > 36) return false;
+    const char *pc = strchr(p, '%');
+    if (!pc || strchr(pc + 1, '%')) return false;
+    const char *q = pc + 1;
+    if (*q == '0') q++;
+    if (*q >= '1' && *q <= '6') q++;
+    return *q == 'd';
+}
+
+static void add_anim(bctx_t *c, lv_obj_t *parent, const cJSON *n)
+{
+    if (c->anims >= 1) return;                        // одна анимация на экран
+
+    anim_t *a = calloc(1, sizeof *a);
+    if (!a) return;
+    size_t total = 0;
+
+    // кадры: либо список "frames", либо шаблон "src" (например "f%02d.jpg") и "count"
+    const cJSON *frames = cJSON_GetObjectItemCaseSensitive(n, "frames");
+    const char *pat = jstr(n, "src");
+    const cJSON *jc = cJSON_GetObjectItemCaseSensitive(n, "count");
+    int want = cJSON_IsArray(frames) ? cJSON_GetArraySize(frames) : (cJSON_IsNumber(jc) ? (int)jc->valuedouble : 0);
+    if (!cJSON_IsArray(frames) && !anim_pattern_ok(pat)) want = 0;
+    if (want > ANIM_FRAMES_MAX) want = ANIM_FRAMES_MAX;
+    for (int i = 0; i < want; i++) {
+        char name[48];
+        if (cJSON_IsArray(frames)) {
+            const cJSON *it = cJSON_GetArrayItem(frames, i);
+            snprintf(name, sizeof name, "%s", cJSON_IsString(it) ? it->valuestring : "");
+        } else {
+            snprintf(name, sizeof name, pat, i);       // шаблон проверен выше
+        }
+        if (!image_name_ok(name)) continue;
+        char path[160];
+        snprintf(path, sizeof path, "%s/%s", c->r->app->dir, name);
+        size_t len = 0;
+        uint8_t *d = (uint8_t *)fs_read_file_n(path, ANIM_FILE_MAX, &len);
+        if (!d) continue;
+        if (total + len > ANIM_DATA_MAX) { free(d); break; }
+        a->data[a->n] = d;
+        a->len[a->n] = len;
+        a->n++;
+        total += len;
+    }
+    if (a->n == 0) { free(a); return; }
+
+    // первый кадр: размер и бюджет памяти (в момент смены кадров живут два раскодированных - старый и новый)
+    jpeg_img_t *first = jpeg_img_decode(a->data[0], a->len[0], IMG_SRC_MAX, IMG_SRC_MAX);
+    if (!first) { for (int i = 0; i < a->n; i++) free(a->data[i]); free(a); return; }
+    if (c->img_bytes + 2 * first->dsc.data_size > IMG_BYTES_MAX) {
+        jpeg_img_free(first);
+        for (int i = 0; i < a->n; i++) free(a->data[i]);
+        free(a);
+        return;
+    }
+    c->anims++;
+    c->img_bytes += 2 * first->dsc.data_size;
+
+    int sw = (int)first->dsc.header.w, sh = (int)first->dsc.header.h;
+    const cJSON *jw = cJSON_GetObjectItemCaseSensitive(n, "w"), *jh = cJSON_GetObjectItemCaseSensitive(n, "h");
+    int w = cJSON_IsNumber(jw) ? (int)jw->valuedouble : 0, h = cJSON_IsNumber(jh) ? (int)jh->valuedouble : 0;
+    if (w > 410) w = 410;
+    if (h > 502) h = 502;
+    if (w > 0 && h <= 0) h = (int)((int64_t)w * sh / sw);
+    else if (h > 0 && w <= 0) w = (int)((int64_t)h * sw / sh);
+    else if (w <= 0) { w = sw; h = sh; }
+    if (w < 8) w = 8;
+    if (h < 8) h = 8;
+
+    lv_obj_t *img = lv_image_create(parent);
+    lv_image_set_src(img, &first->dsc);
+    lv_image_set_inner_align(img, LV_IMAGE_ALIGN_STRETCH);
+    lv_obj_set_size(img, w, h);
+    a->r = c->r;
+    a->img = img;
+    a->shown = first;
+    a->cur = 0;
+    c->r->anim = a;
+    lv_obj_add_event_cb(img, anim_free_cb, LV_EVENT_DELETE, a);
+
+    if (a->n > 1) {
+        const cJSON *jd = cJSON_GetObjectItemCaseSensitive(n, "delay");
+        int delay = cJSON_IsNumber(jd) ? (int)jd->valuedouble : 100;
+        if (delay < ANIM_DELAY_MIN) delay = ANIM_DELAY_MIN;
+        if (delay > ANIM_DELAY_MAX) delay = ANIM_DELAY_MAX;
+        a->timer = lv_timer_create(anim_tick, (uint32_t)delay, a);
+    }
+    const cJSON *oc = cJSON_GetObjectItemCaseSensitive(n, "on_click");
+    if (cJSON_IsArray(oc)) {
+        lv_obj_add_flag(img, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(img, action_cb, LV_EVENT_CLICKED, (void *)oc);
+    }
+}
+
 static void add_children(bctx_t *c, lv_obj_t *parent, const cJSON *arr, int depth, bool in_row)
 {
     if (!cJSON_IsArray(arr)) return;
@@ -622,6 +774,9 @@ static void add_widget(bctx_t *c, lv_obj_t *parent, const cJSON *n, int depth, b
     } else if (strcmp(type, "image") == 0) {
         add_image(c, parent, n, in_row);
 
+    } else if (strcmp(type, "anim") == 0) {
+        add_anim(c, parent, n);
+
     } else if (strcmp(type, "spacer") == 0) {
         const cJSON *h = cJSON_GetObjectItemCaseSensitive(n, "h");
         int hh = cJSON_IsNumber(h) ? (int)h->valuedouble : 10;
@@ -658,7 +813,7 @@ lv_obj_t *ui_build_screen(app_run_t *r, const char *name)
     const char *ttl = jstr(sc, "title") ? jstr(sc, "title") : r->app->name;
     lv_obj_t *scr = is_root ? sys_screen_create_root(ttl, back_cb, &body) : sys_screen_create(ttl, back_cb, &body);
 
-    bctx_t c = { r, 0, false, 0, 0 };
+    bctx_t c = { r, 0, false, 0, 0, 0 };
     add_children(&c, body, cJSON_GetObjectItemCaseSensitive(sc, "ui"), 1, false);
     return scr;
 }
