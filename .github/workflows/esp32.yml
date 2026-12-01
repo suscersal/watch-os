@@ -117,5 +117,5 @@ jobs:
           mkdir dl
           gh release download "$tag" --dir dl
           gh release delete latest --cleanup-tag --yes || true
-          gh release create latest dl/* --target "$GITHUB_SHA" --title "$tag" --prerelease \
+          gh release create latest dl/* --target "$GITHUB_SHA" --title "latest ($tag)" --prerelease \
             --notes "Копия релиза $tag. Эту ссылку читают часы при обновлении. Коммит: $GITHUB_SHA"

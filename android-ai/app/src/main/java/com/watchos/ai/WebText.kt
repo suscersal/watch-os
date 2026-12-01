@@ -97,11 +97,13 @@ object WebText {
             val skip = abs == null || abs.substringBefore('?').lowercase().endsWith(".svg") || (w != null && w < 50) || (h != null && h < 50) ||
                 abs.toByteArray(Charsets.UTF_8).size > MAX_URL_BYTES
             if (skip) " " else {
-                var n = imgByUrl[abs!!]
-                if (n == null && images.size < MAX_IMAGES) {
+                val key = abs!!
+                val n: Int? = imgByUrl[key] ?: if (images.size < MAX_IMAGES) {
                     val alt = watchSafe(clean(decodeEntities(reTag.replace(attr(a, "alt") ?: "", " "))))
-                    images.add(Img(cutBytes(alt, 70), abs)); n = images.size; imgByUrl[abs] = n
-                }
+                    images.add(Img(cutBytes(alt, 70), key))
+                    imgByUrl[key] = images.size
+                    images.size
+                } else null
                 if (n == null) " " else " [ф$n] "
             }
         }
@@ -117,8 +119,11 @@ object WebText {
             val abs = raw?.let { resolve(baseUrl, decodeEntities(it)) }
             if (inner.isEmpty() || abs == null || abs.toByteArray(Charsets.UTF_8).size > MAX_URL_BYTES) " $inner "
             else {
-                var n = byUrl[abs]
-                if (n == null && links.size < MAX_LINKS) { links.add(Link(cutBytes(inner, 60), abs)); n = links.size; byUrl[abs] = n }
+                val n: Int? = byUrl[abs] ?: if (links.size < MAX_LINKS) {
+                    links.add(Link(cutBytes(inner, 60), abs))
+                    byUrl[abs] = links.size
+                    links.size
+                } else null
                 if (n == null) inner else "$inner [$n]"
             }
         }

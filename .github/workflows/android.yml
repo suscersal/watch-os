@@ -50,3 +50,25 @@ jobs:
           name: ${{ steps.rel.outputs.tag }}
           prerelease: ${{ steps.rel.outputs.pre == 'true' }}
           files: watch-sync-debug.apk
+
+  # Копию "latest" создаёт воркфлоу прошивки (esp32.yml) и берёт из релиза build-<коммит> то, что уже лежит там.
+  # APK собирается параллельно и может прийти позже: тогда докладываем его в "latest" здесь.
+  latest:
+    needs: build
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Add APK to release "latest"
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then tag="${GITHUB_REF_NAME}"; else tag="build-${GITHUB_SHA::7}"; fi
+          # "latest" - копия именно этого коммита? Если там уже более новая сборка, не трогаем.
+          if gh release view latest --json body --jq .body 2>/dev/null | grep -qF "Копия релиза $tag."; then
+            mkdir dl
+            gh release download "$tag" --pattern "watch-sync-debug.apk" --dir dl
+            gh release upload latest "dl/watch-sync-debug.apk" --clobber
+          else
+            echo "latest не относится к $tag, пропускаю"
+          fi

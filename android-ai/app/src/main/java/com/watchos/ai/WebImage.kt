@@ -34,7 +34,7 @@ object WebImage {
         var w = maxOf(1, (src.width * scale).toInt())
         var h = maxOf(1, (src.height * scale).toInt())
         var quality = 70
-        var bytes: ByteArray
+        var bytes = ByteArray(0)
         while (true) {
             val out = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565)
             val c = Canvas(out)
