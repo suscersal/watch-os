@@ -55,6 +55,11 @@ static char *phone_post(const char *path, const char *body, size_t max_answer, i
     return ans;
 }
 
+char *ai_phone_post(const char *path, const char *body, size_t max_answer, int timeout_s, char *err, size_t errn)
+{
+    return phone_post(path, body, max_answer, timeout_s, err, errn);
+}
+
 bool ai_ask(const char *question, char *out, size_t outn, char *err, size_t errn)
 {
     if (outn) out[0] = '\0';

@@ -162,6 +162,19 @@ class AiService : Service() {
                         info = "${now()} heard: ${text.take(40)}"
                         reply(out, 200, text)
                     }
+                    req.first.startsWith("POST /search") -> {
+                        val q = try { JSONObject(String(req.second, Charsets.UTF_8)).optString("q").trim() } catch (_: Exception) { "" }
+                        if (q.isEmpty()) { reply(out, 400, "Empty query"); return }
+                        info = "${now()} search: ${q.take(40)}"
+                        try { reply(out, 200, WebFetch.search(q)) } catch (e: WebError) { throw ApiError(e.code, e.message ?: "Search failed") }
+                    }
+                    req.first.startsWith("POST /page") -> {
+                        val j = try { JSONObject(String(req.second, Charsets.UTF_8)) } catch (_: Exception) { null }
+                        val url = j?.optString("url").orEmpty().trim()
+                        if (url.isEmpty()) { reply(out, 400, "Empty link"); return }
+                        info = "${now()} page: ${url.take(40)}"
+                        try { reply(out, 200, WebFetch.page(url, j?.optInt("p", 0) ?: 0)) } catch (e: WebError) { throw ApiError(e.code, e.message ?: "Page failed") }
+                    }
                     !req.first.startsWith("POST /ask") -> reply(out, 404, "Not found")
                     else -> {
                         val j = try { JSONObject(String(req.second, Charsets.UTF_8)) } catch (_: Exception) { null }

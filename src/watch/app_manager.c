@@ -22,6 +22,7 @@
 #include "gallery_app.h"
 #include "files_app.h"
 #include "messages_app.h"
+#include "browser_app.h"
 #include "settings_app.h"
 #include "sync_app.h"
 #include "lvgl_inc.h"
@@ -159,6 +160,7 @@ static void reg_folder(const char *id, const char *name, uint32_t color)
 static void register_system_apps(void)
 {
     reg_app("sys_messages", "Сообщения",    "mail",    0x22C55E, NULL, messages_open);
+    reg_app("sys_browser",  "Браузер",     "wifi",    0x4285F4, NULL, browser_open);   // поиск и страницы текстом через телефон (browser_app.c)
     reg_app("sys_gallery",  "Галерея",     "image",   0xF97316, NULL, gallery_open);
     reg_app("sys_music",    "Музыка",      "audio",   0xFF4D6D, NULL, music_open);
     reg_app("sys_clock",    "Часы",        "timer",   0xFF9F0A, NULL, clock_open);   // будильник, секундомер и таймер - вкладками

@@ -10,6 +10,7 @@
 
     <application
         android:allowBackup="false"
+        android:usesCleartextTraffic="true"
         android:label="Watch AI"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity

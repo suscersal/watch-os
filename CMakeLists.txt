@@ -111,6 +111,15 @@ target_include_directories(watch_timesync_test PRIVATE ${PROJECT_SOURCE_DIR}/src
 target_link_libraries(watch_timesync_test ${CJSON_LIB} m)
 add_custom_target(timesync_test COMMAND watch_timesync_test DEPENDS watch_timesync_test VERBATIM)
 
+# Разбор ответов телефона для браузера (web.c): без LVGL, с AddressSanitizer/UBSan:
+#   cmake --build build --target web_test
+add_executable(watch_web_test EXCLUDE_FROM_ALL tests/web_test.c src/watch/web.c ${CJSON_SRC})
+target_compile_options(watch_web_test PRIVATE -g -Wall -Wextra -fsanitize=address,undefined)
+target_link_options(watch_web_test PRIVATE -fsanitize=address,undefined)
+target_include_directories(watch_web_test PRIVATE ${PROJECT_SOURCE_DIR}/src/watch ${CJSON_INC})
+target_link_libraries(watch_web_test ${CJSON_LIB} m)
+add_custom_target(web_test COMMAND watch_web_test DEPENDS watch_web_test VERBATIM)
+
 # Несколько сохранённых Wi-Fi сетей (settings.c): без LVGL, с AddressSanitizer/UBSan:
 #   cmake --build build --target settings_wifi_test
 add_executable(watch_settings_wifi_test EXCLUDE_FROM_ALL tests/settings_wifi_test.c src/watch/settings.c src/watch/fs_posix.c ${CJSON_SRC})

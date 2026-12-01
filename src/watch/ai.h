@@ -25,3 +25,7 @@ bool ai_transcribe(const char *wav_path, char *out, size_t outn, char *err, size
 // Таблица от ИИ: телефон отвечает JSON {"rows": [[...], ...]} (первая строка - заголовок), ядро кладёт её в таблицу
 // с именем name (tables.h). Показывается виджетом "table" с "src": "<name>".
 bool ai_ask_table(const char *question, const char *name, char *err, size_t errn);
+
+// Произвольный POST с JSON-телом на Watch AI (веб-браузер: /search и /page, см. web.c). Ответ 200 -> malloc-текст (освобождать free),
+// иначе NULL и причина в err. Блокирующий вызов.
+char *ai_phone_post(const char *path, const char *body, size_t max_answer, int timeout_s, char *err, size_t errn);
