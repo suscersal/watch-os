@@ -10,11 +10,13 @@
 #include "watch/music_app.h"
 #include "watch/audio.h"
 #include "watch/photos.h"
+#include "watch/memlog.h"
 #include "watch/plat.h"
 #include "watch/sys_ui.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+char *memlog_read(size_t *len) { *len = 0; return NULL; }   // журнал памяти в этом тесте не нужен
 #include "fake_ota.h"
 
 bool plat_battery(int *pct, bool *chg) { *pct = 80; *chg = false; return true; }

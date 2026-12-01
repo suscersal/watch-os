@@ -11,6 +11,8 @@
 #include "watch/sync_net.h"
 #include "watch/power.h"
 #include "watch/update_note.h"
+#include "watch/memlog.h"
+#include "watch/memlog_ui.h"
 #include "watch/ws_style.h"
 #include "watch/music_app.h"
 #include "watch/recorder_app.h"
@@ -132,6 +134,7 @@ static void app_cb(lv_event_t *e)
     const app_info_t *a = lv_event_get_user_data(e);
     if (a == &back_tile) { open_group(""); return; }
     if (a->is_folder)    { open_group(a->id); return; }
+    memlog_app_open(a->id);                  // журнал памяти: какое приложение открыто и сколько RAM было до него
     ws_set_accent(a->color);                 // цвет приложения: заголовок экрана, ползунки, шапка таблиц
     if (a->builtin) a->builtin(launcher);    // системное приложение (Install)
     else            app_runtime_launch(a, launcher);
@@ -159,6 +162,8 @@ void watch_launcher_create(void)
     printf("LTRACE 5 ok: storage_init\n");
     power_init(WATCH_ROOT "data");
     update_note_init(WATCH_ROOT "data");     // сообщение «Обновлено до …» после перезагрузки с новой прошивкой
+    memlog_init(WATCH_ROOT "data");          // журнал нехватки памяти: data/memlog.txt (выгрузка с телефона)
+    memlog_ui_init();                        // окно «Не хватает памяти» и запись просадок
     printf("LTRACE 6 ok: power_init\n");
     battery_init();                          // история заряда для экрана «Батарея»
     music_init(WATCH_ROOT "data");           // музыка: data/music/*.wav

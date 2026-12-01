@@ -57,3 +57,14 @@ typedef struct {
     size_t      store_free, store_total;     // раздел с файлами, байты
 } plat_sysinfo_t;
 void plat_sysinfo(plat_sysinfo_t *out);
+
+// Состояние кучи для журнала памяти (memlog.c). ESP32: внутренняя RAM и PSRAM из heap_caps, время работы с запуска.
+// ПК: куча не ограничена, поля кучи равны 0 (журнал просадок не пишется), время работы считается.
+typedef struct {
+    size_t   int_free;       // свободно во внутренней RAM, байты
+    size_t   int_largest;    // самый большой свободный блок внутренней RAM
+    size_t   int_min;        // минимум свободного с запуска
+    size_t   psram_free;     // свободно в PSRAM
+    uint32_t uptime_s;       // секунд с запуска
+} plat_heap_t;
+void plat_heap_stats(plat_heap_t *out);

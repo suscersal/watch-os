@@ -17,6 +17,7 @@
 #include "imu_esp.h"
 #include "pm_esp.h"
 #include "ota_esp.h"
+#include "memlog_esp.h"
 #include "ntp_esp.h"
 #include "time_http.h"
 #include "watch/clock.h"
@@ -99,6 +100,7 @@ static bool mount_storage(void)
 
 void app_main(void)
 {
+    memlog_esp_start();                 // отказы выделения памяти попадают в журнал (см. watch/memlog.c)
     init_nvs();
     bool fs_ok = mount_storage();
     if (fs_ok) settings_init("/flash/data");   // сохранённая сеть нужна Wi-Fi уже при запуске (лаунчер прочитает файл ещё раз)

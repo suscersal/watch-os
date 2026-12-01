@@ -52,6 +52,7 @@ class MainActivity : Activity() {
     private lateinit var usbBtn: Button
     private lateinit var keepBox: CheckBox
     private lateinit var fwBtn: Button
+    private lateinit var logBtn: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -91,6 +92,9 @@ class MainActivity : Activity() {
         root.addView(timeBtn)
         fwBtn = Button(this).apply { text = tr("Update firmware (watch_os.bin)", "Обновить прошивку (watch_os.bin)"); setOnClickListener { pickFirmware() } }
         root.addView(fwBtn)
+        logBtn = Button(this).apply { text = tr("Export watch memory log", "Выгрузить журнал памяти часов"); setOnClickListener { exportLog() } }
+        root.addView(logBtn)
+        root.addView(text(tr("If an app on the watch ran out of memory, the watch shows a warning and writes a log. Send it to the developer.", "Если приложению на часах не хватило памяти, часы покажут предупреждение и запишут журнал. Выгрузите его и отправьте разработчику."), 13f))
         root.addView(text(tr("Full image over USB (rescue, new partition table, bootloader). Plug the watch into the phone with a USB-C OTG cable.", "Полный образ по USB (восстановление, новая таблица разделов, загрузчик). Подключите часы к телефону кабелем USB-C OTG."), 13f))
         keepBox = CheckBox(this).apply { text = tr("Keep my data (PIN, apps, photos, music, Wi-Fi)", "Сохранить мои данные (PIN, приложения, фото, музыка, Wi-Fi)"); isChecked = true }
         usbBtn = Button(this).apply { text = tr("Flash full image over USB (watch-os-full.bin)", "Прошить полный образ по USB (watch-os-full.bin)"); setOnClickListener { pickFull() } }
@@ -369,6 +373,50 @@ class MainActivity : Activity() {
 
     private fun say(t: String) = runOnUiThread { status.text = t }
 
+    /** Читает журнал нехватки памяти с часов и открывает «Поделиться» (мессенджер, почта, заметки). Вход: токен, если есть, иначе код. */
+    private fun exportLog() {
+        var host = hostEdit.text.toString().trim()
+        var port = portEdit.text.toString().trim().toIntOrNull() ?: 8765
+        if (host.contains(":")) { port = host.substringAfter(":").toIntOrNull() ?: port; host = host.substringBefore(":") }
+        val code = codeEdit.text.toString().trim()
+        val saved = if (code.isEmpty()) savedToken() else null
+        if (host.isEmpty() || (saved == null && code.length != 6)) { say(tr("Enter the watch address and the 6-digit code (first time only).", "Введите адрес часов и 6-значный код (только в первый раз).")); return }
+        busy(true)
+        worker.execute {
+            var step = "connect"
+            try {
+                var log = ""
+                WatchClient(host, port).use { w ->
+                    say(tr("Connecting to $host:$port ...", "Подключаюсь к $host:$port ..."))
+                    w.connect()
+                    step = "hello"
+                    val model = android.os.Build.MODEL ?: "phone"
+                    if (saved != null) w.helloToken(saved, model) else w.hello(code, model)
+                    step = "log"
+                    log = w.fetchLog()
+                }
+                if (log.isBlank()) {
+                    say(tr("The log is empty: the watch has not run out of memory.", "Журнал пуст: нехватки памяти на часах не было."))
+                } else {
+                    say(tr("Log received (${log.length} characters). Choose where to send it.", "Журнал получен (${log.length} символов). Выберите, куда отправить."))
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_SUBJECT, "watch-os memory log")
+                        putExtra(Intent.EXTRA_TEXT, log)
+                    }
+                    runOnUiThread { startActivity(Intent.createChooser(send, tr("Send the watch log", "Отправить журнал часов"))) }
+                }
+            } catch (e: Exception) {
+                val what = e.message ?: e.javaClass.simpleName
+                val hint = if (e is WatchException && e.message == Proto.errorText(1) && step == "log")
+                    tr(" (the watch firmware is too old for the log: update it first)", " (прошивка часов слишком старая для журнала: сначала обновите её)") else ""
+                say(tr("Error at $step: $what$hint", "Ошибка на шаге ${stepName(step)}: $what$hint"))
+            } finally {
+                busy(false)
+            }
+        }
+    }
+
     /** Полоса и текст «подпись N%». Зовётся из рабочего потока. */
     private fun setProgress(pct: Int, label: String = "") = runOnUiThread {
         val p = pct.coerceIn(0, 100)
@@ -382,6 +430,7 @@ class MainActivity : Activity() {
         timeBtn.isEnabled = !b
         audioBtn.isEnabled = !b
         fwBtn.isEnabled = !b
+        logBtn.isEnabled = !b
         usbBtn.isEnabled = !b
         progress.visibility = if (b) View.VISIBLE else View.INVISIBLE
         if (!b) { progress.progress = 0; percent.visibility = View.GONE }

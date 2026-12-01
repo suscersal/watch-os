@@ -107,3 +107,10 @@ void plat_sysinfo(plat_sysinfo_t *o)
         o->store_free  = (size_t)sv.f_bavail * sv.f_frsize;
     }
 }
+
+void plat_heap_stats(plat_heap_t *o)
+{
+    memset(o, 0, sizeof *o);
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0) o->uptime_s = (uint32_t)ts.tv_sec;
+}

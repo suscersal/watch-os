@@ -20,6 +20,7 @@ fun stepName(step: String): String {
         step == "pair" -> "сопряжение"
         step == "time" -> "время"
         step == "list" -> "список"
+        step == "log" -> "журнал"
         step.startsWith("track ") -> "трек " + step.removePrefix("track ")
         step.startsWith("photo ") -> "фото " + step.removePrefix("photo ")
         else -> step

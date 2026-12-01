@@ -3,6 +3,7 @@
 #include "crc32.h"
 #include "lock_screen.h"
 #include "messages.h"
+#include "memlog.h"
 #include "audio.h"
 #include "fs.h"
 #include "ota.h"
@@ -441,6 +442,19 @@ static void on_fw_end(void)
     ota_restart_soon();
 }
 
+// LOG_GET: журнал памяти кусками (кадр send_frame не больше 810 байт), в конце OK. Пустой журнал - только OK.
+static void on_log_get(void)
+{
+    size_t n = 0;
+    char *log = memlog_read(&n);
+    for (size_t off = 0; log && off < n; off += SYNC_LOG_CHUNK) {
+        size_t k = n - off < SYNC_LOG_CHUNK ? n - off : SYNC_LOG_CHUNK;
+        send_frame(SYNC_T_LOG, (const uint8_t *)log + off, k);
+    }
+    free(log);
+    send_ok(SYNC_T_LOG_GET, 0);
+}
+
 static void on_list(void)
 {
     uint32_t ids[200];
@@ -512,6 +526,7 @@ static bool on_frame(void)
     case SYNC_T_PHOTO_BEGIN:  on_photo_begin(); break;
     case SYNC_T_PHOTO_END:    on_photo_end(); break;
     case SYNC_T_PHOTO_LIST:   on_list(); break;
+    case SYNC_T_LOG_GET:      on_log_get(); break;
     case SYNC_T_PHOTO_DELETE: on_delete(); break;
     default:                  send_err(S.type, SYNC_E_BAD_FRAME); break;
     }

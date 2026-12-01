@@ -186,6 +186,7 @@ const char *plat_sd_root(void) { return plat_sd_present() ? BSP_SD_MOUNT_POINT :
 
 // ---------- сведения о системе («О часах») ----------
 #include "esp_heap_caps.h"
+#include "esp_timer.h"
 #include "esp_littlefs.h"
 #include "esp_vfs_fat.h"
 #include "esp_ota_ops.h"
@@ -208,6 +209,15 @@ void plat_sysinfo(plat_sysinfo_t *o)
         o->store_total = total;
         o->store_free  = total > used ? total - used : 0;
     }
+}
+
+void plat_heap_stats(plat_heap_t *o)
+{
+    o->int_free    = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    o->int_largest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
+    o->int_min     = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);
+    o->psram_free  = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+    o->uptime_s    = (uint32_t)(esp_timer_get_time() / 1000000);
 }
 
 // Свободное место: путь под точкой монтирования карты - FAT на microSD, всё остальное - раздел LittleFS "storage".

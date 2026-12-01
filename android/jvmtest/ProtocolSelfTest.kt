@@ -46,6 +46,8 @@ fun main(args: Array<String>) {
         check(info.maxPhotos == 100 && info.photoCount == 0, "HELLO_OK: 0 photos, limit 100")
         w.setTime(1_700_000_000L, 180)
         check(w.listPhotos().isEmpty(), "list is empty")
+        val memLog = w.fetchLog()                      // журнал памяти: пустой или текст; ошибки протокола бросили бы исключение
+        check(memLog.length < 65536, "LOG_GET answered with the log chunks and OK (${memLog.length} chars)")
 
         val thumbA = jpeg(120, 120, Color.RED); val fullA = jpeg(410, 502, Color.BLUE)
         check(w.sendPhoto(0xA1B2C3D4L, 1_700_000_000L, thumbA, fullA), "photo A sent (id above 2^31 to check unsigned handling)")

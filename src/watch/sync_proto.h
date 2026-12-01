@@ -46,6 +46,8 @@ static inline const char *sync_resource_name(uint8_t id)
 #define SYNC_FW_MAX_BYTES    (4u * 1024 * 1024)   // размер OTA-слота (esp32/partitions.csv)
 #define SYNC_FW_MIN_BYTES    (64u * 1024)
 #define SYNC_FW_MIN_BATTERY  30       // % заряда, ниже которого прошивку не принимают без зарядки
+#define SYNC_T_LOG_GET       0x60     // выгрузить журнал памяти (memlog.h): пусто. Ответ: кадры LOG (0x92) по <= 800 байт, затем OK. Полный доступ (код или токен)
+#define SYNC_LOG_CHUNK       800
 #define SYNC_T_MESSAGE       0x20     // уведомление: id u32, ts u32, app_len u8, title_len u8, text_len u16, затем app, title, text (utf8)
 #define SYNC_T_BYE           0x7F
 
@@ -53,6 +55,7 @@ static inline const char *sync_resource_name(uint8_t id)
 #define SYNC_T_OK            0x80     // req u8, status u8
 #define SYNC_T_TOKEN         0x82     // token[16]: постоянный токен этого телефона (показывается один раз)
 #define SYNC_T_HELLO_OK      0x81     // proto u8, count u16, max_photos u16, max_full_bytes u32
+#define SYNC_T_LOG           0x92     // кусок текста журнала памяти (utf8), ответ на LOG_GET
 #define SYNC_T_LIST          0x91     // count u16, id u32 * count (новые первыми)
 #define SYNC_T_ERR           0x8F     // req u8, code u8
 

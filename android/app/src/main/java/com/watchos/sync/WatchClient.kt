@@ -44,6 +44,7 @@ object Proto {
     const val RESOURCE_MAX_BYTES = 4L * 1024 * 1024
     const val FW_MAX_BYTES = 4L * 1024 * 1024       // размер OTA-слота на часах
     const val FW_MIN_BYTES = 64L * 1024
+    const val T_LOG_GET = 0x60                      // выгрузить журнал нехватки памяти (ответ: кадры R_LOG, затем R_OK)
     const val T_MESSAGE = 0x20
     const val T_BYE = 0x7F
     const val MSG_APP_MAX = 32
@@ -54,6 +55,8 @@ object Proto {
     const val R_TOKEN = 0x82
     const val R_ERR = 0x8F
     const val R_LIST = 0x91
+    const val R_LOG = 0x92
+    const val LOG_MAX_BYTES = 64 * 1024
     const val CHUNK = 16384
     const val MAX_FRAME = 20000
 
@@ -201,6 +204,23 @@ class WatchClient(private val host: String, private val port: Int) : Closeable {
         b.put(a).put(t).put(x)
         send(Proto.T_MESSAGE, b.array())
         reply()
+    }
+
+    /**
+     * Журнал нехватки памяти с часов (текст, до 8 КБ). Пустая строка - журнал пуст.
+     * Старая прошивка отвечает ошибкой «повреждённый кадр»: она ещё не умеет вести журнал.
+     */
+    fun fetchLog(): String {
+        send(Proto.T_LOG_GET)
+        val out = java.io.ByteArrayOutputStream()
+        while (true) {
+            val (type, p) = reply()
+            when (type) {
+                Proto.R_LOG -> { out.write(p); if (out.size() > Proto.LOG_MAX_BYTES) throw WatchException("log too long") }
+                Proto.R_OK -> return out.toString(Charsets.UTF_8.name())      // байты склеены целиком: символ на границе кадров не ломается
+                else -> throw WatchException("bad log reply")
+            }
+        }
     }
 
     fun listPhotos(): Set<Long> {

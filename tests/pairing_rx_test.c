@@ -13,6 +13,7 @@
 #include "watch/music_app.h"
 #include "watch/audio.h"
 #include "watch/photos.h"
+#include "watch/memlog.h"
 
 #include "fake_ota.h"
 static bool g_locked;
@@ -29,10 +30,13 @@ bool photos_store(uint32_t id, uint32_t t, const uint8_t *a, size_t an, const ui
 int photos_list(uint32_t *ids, uint32_t *t, int max) { (void)ids;(void)t;(void)max; return 0; }
 bool photos_delete(uint32_t id) { (void)id; return true; }
 
+static size_t g_log_len;                       // сколько байт отдаёт заглушка журнала памяти (0 - журнал пуст)
+char *memlog_read(size_t *len) { *len = g_log_len; if (!g_log_len) return NULL; char *s = malloc(g_log_len); memset(s, 'A', g_log_len); return s; }
+
 static unsigned rs = 7;
 bool plat_random(void *buf, size_t n) { uint8_t *p = buf; for (size_t i = 0; i < n; i++) { rs = rs * 1103515245u + 12345u; p[i] = (uint8_t)(rs >> 16); } return true; }
 
-static uint8_t out[512]; static size_t out_n;
+static uint8_t out[4096]; static size_t out_n;
 static void io_send(const uint8_t *d, size_t n, void *ud) { (void)ud; memcpy(out + out_n, d, n); out_n += n; }
 static int fails;
 #define CHECK(c, msg) do { if (!(c)) { printf("FAIL: %s\n", msg); fails++; } else printf("ok:   %s\n", msg); } while (0)
@@ -77,6 +81,12 @@ int main(void)
     CHECK(hello_token(tok) && last_type() == SYNC_T_HELLO_OK, "HELLO_TOKEN works with no code");
     CHECK(feed(SYNC_T_PHOTO_LIST, NULL, 0) && last_type() == SYNC_T_LIST, "full scope after token");
     CHECK(feed(SYNC_T_PAIR_REQ, NULL, 0) && last_type() == SYNC_T_ERR && last_err() == SYNC_E_SCOPE, "token cannot mint new tokens");
+    g_log_len = 1700;                                                   // 800 + 800 + 100 байт
+    CHECK(feed(SYNC_T_LOG_GET, NULL, 0) && last_type() == SYNC_T_LOG && out_n == 3 * 5 + 1700 + 7, "LOG_GET sends the memory log in chunks, then OK");
+    CHECK(out[1] == (SYNC_LOG_CHUNK & 0xFF) && out[2] == (SYNC_LOG_CHUNK >> 8), "first LOG chunk is 800 bytes");
+    CHECK(out[out_n - 7] == SYNC_T_OK && out[out_n - 2] == SYNC_T_LOG_GET && out[out_n - 1] == 0, "LOG_GET ends with OK");
+    g_log_len = 0;
+    CHECK(feed(SYNC_T_LOG_GET, NULL, 0) && out_n == 7 && last_type() == SYNC_T_OK, "empty log: just OK");
     ota_set_hw(&FAKE_OTA);
     { uint8_t fb[8] = { 0, 0, 4, 0, 1, 2, 3, 4 };                       // 256 КБ, любой crc
       CHECK(feed(SYNC_T_FW_BEGIN, fb, 8) && last_type() == SYNC_T_ERR && last_err() == SYNC_E_SCOPE, "token session cannot flash firmware (code only)"); }
@@ -99,6 +109,9 @@ int main(void)
     sync_rx_open("", &IO);
     CHECK(hello_code("999111", "Pixel 8") && last_type() == SYNC_T_HELLO_OK, "notify code still works");
     CHECK(feed(SYNC_T_PAIR_REQ, NULL, 0) && last_err() == SYNC_E_SCOPE, "notify code cannot pair");
+    g_log_len = 100;
+    CHECK(feed(SYNC_T_LOG_GET, NULL, 0) && last_type() == SYNC_T_ERR && last_err() == SYNC_E_SCOPE, "notify code cannot read the log");
+    g_log_len = 0;
     sync_rx_close();
 
     sync_rx_open("", &IO);
