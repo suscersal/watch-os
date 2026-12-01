@@ -16,6 +16,8 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/idf_additions.h"
+#include "esp_heap_caps.h"
 #include "bsp/esp-bsp.h"
 #include "wifi.h"
 #include "ntp_esp.h"
@@ -94,8 +96,9 @@ static void time_http_task(void *arg)
 void time_http_start(void)
 {
     if (s_task) return;
-    // Стек с запасом: внутри TLS-рукопожатие (esp_http_client) и cJSON.
-    if (xTaskCreate(time_http_task, "time_http", 8192, NULL, 3, &s_task) != pdPASS) {
+    // Стек с запасом: внутри TLS-рукопожатие (esp_http_client) и cJSON. Стек в PSRAM: во внутренней RAM после старта
+    // Wi-Fi не остаётся свободных 8 КБ подряд (ALLOC FAIL в журнале). Файлы из этой задачи не пишутся.
+    if (xTaskCreateWithCaps(time_http_task, "time_http", 8192, NULL, 3, &s_task, MALLOC_CAP_SPIRAM) != pdPASS) {
         ESP_LOGW(TAG, "task create failed");
         s_task = NULL;
         return;

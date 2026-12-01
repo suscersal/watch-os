@@ -16,6 +16,8 @@
 #include "esp_sntp.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/idf_additions.h"
+#include "esp_heap_caps.h"
 #include "bsp/esp-bsp.h"
 #include "wifi.h"
 #include "watch/clock.h"
@@ -72,7 +74,7 @@ static void on_got_ip(void *arg, esp_event_base_t base, int32_t id, void *data)
 
 void ntp_esp_start(void)
 {
-    if (!s_task && xTaskCreate(ntp_task, "ntp", 4096, NULL, 3, &s_task) != pdPASS) {
+    if (!s_task && xTaskCreateWithCaps(ntp_task, "ntp", 4096, NULL, 3, &s_task, MALLOC_CAP_SPIRAM) != pdPASS) {
         ESP_LOGW(TAG, "task create failed");
         return;
     }
