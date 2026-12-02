@@ -42,14 +42,17 @@ class AiService : Service() {
         const val DEFAULT_MODEL = "openai/gpt-4o-mini"
 
         /** Провайдер с OpenAI-совместимым API (POST {base}/chat/completions, GET {base}/models). */
-        class Provider(val id: String, val name: String, val base: String, val keyHint: String, val defaultModel: String)
+        // photoModel: модель для фото, если обычная текстовая фото не принимает (у Groq llama-3.3 фото не умеет). null - берётся выбранная модель.
+        // photos = false: у провайдера нет моделей с фото вообще.
+        class Provider(val id: String, val name: String, val base: String, val keyHint: String, val defaultModel: String,
+                       val photoModel: String? = null, val photos: Boolean = true)
 
         val PROVIDERS = listOf(
             Provider("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "sk-or-...", DEFAULT_MODEL),
             Provider("openai", "OpenAI", "https://api.openai.com/v1", "sk-...", "gpt-4o-mini"),
-            Provider("groq", "Groq", "https://api.groq.com/openai/v1", "gsk_...", "llama-3.3-70b-versatile"),
+            Provider("groq", "Groq", "https://api.groq.com/openai/v1", "gsk_...", "llama-3.3-70b-versatile", photoModel = "qwen/qwen3.8-27b"),
             Provider("gemini", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "AIza...", "gemini-2.0-flash"),
-            Provider("deepseek", "DeepSeek", "https://api.deepseek.com/v1", "sk-...", "deepseek-chat"),
+            Provider("deepseek", "DeepSeek", "https://api.deepseek.com/v1", "sk-...", "deepseek-chat", photos = false),
         )
 
         fun provider(id: String?): Provider = PROVIDERS.firstOrNull { it.id == id } ?: PROVIDERS[0]
@@ -316,7 +319,9 @@ class AiService : Service() {
         migrate(prefs)
         val prov = provider(prefs.getString("provider", null))
         val key = prefs.getString("key_${prov.id}", "")?.trim().orEmpty()
-        val model = prefs.getString("model_${prov.id}", null)?.trim().takeUnless { it.isNullOrEmpty() } ?: prov.defaultModel
+        val textModel = prefs.getString("model_${prov.id}", null)?.trim().takeUnless { it.isNullOrEmpty() } ?: prov.defaultModel
+        if (img != null && !prov.photos) throw ApiError(400, "${prov.name} has no photo support. Choose another provider")
+        val model = if (img != null) prov.photoModel ?: textModel else textModel   // фото: у текстовой модели content должен быть строкой, Groq отвечает 400
         val system = when {
             img != null -> IMAGE_SYSTEM
             table -> TABLE_SYSTEM
@@ -339,7 +344,7 @@ class AiService : Service() {
             messages.put(JSONObject().put("role", "user").put("content", userContent))
             val body = JSONObject()
                 .put("model", model)
-                .put("max_tokens", 800)   // запас: «думающие» модели тратят часть токенов на рассуждение
+                .put("max_tokens", if (img != null && prov.photoModel != null) 1500 else 800)   // запас: «думающие» модели тратят часть токенов на рассуждение
                 .put("messages", messages)
                 .toString()
 
@@ -367,7 +372,8 @@ class AiService : Service() {
                     throw ApiError(502, "Provider error: ${em.take(60).ifEmpty { "no answer" }}", retry = true)
                 }
                 val msg = choices.getJSONObject(0).getJSONObject("message")
-                val content = if (msg.isNull("content")) "" else msg.getString("content").trim()
+                val content = (if (msg.isNull("content")) "" else msg.getString("content"))
+                    .replace(Regex("(?s)<think>.*?(</think>|$)"), "").trim()   // Qwen на Groq может прислать рассуждение внутри ответа
                 if (content.isEmpty()) throw ApiError(502, "Empty answer, try another model", retry = true)
                 if (img == null && !table) {
                     conversation.addLast(Pair(q, content))

@@ -92,9 +92,14 @@ class MainActivity : Activity() {
         root.addView(timeBtn)
         fwBtn = Button(this).apply { text = tr("Update firmware (watch_os.bin)", "Обновить прошивку (watch_os.bin)"); setOnClickListener { pickFirmware() } }
         root.addView(fwBtn)
+<<<<<<< HEAD
         logBtn = Button(this).apply { text = tr("Export watch memory log", "Выгрузить журнал памяти часов"); setOnClickListener { exportLog() } }
         root.addView(logBtn)
         root.addView(text(tr("If an app on the watch ran out of memory, the watch shows a warning and writes a log. Send it to the developer.", "Если приложению на часах не хватило памяти, часы покажут предупреждение и запишут журнал. Выгрузите его и отправьте разработчику."), 13f))
+=======
+        resourceBtn = Button(this).apply { text = tr("Update Blob animation and music", "Обновить анимацию и музыку «Блоб»"); setOnClickListener { pickResources() } }
+        root.addView(resourceBtn)
+>>>>>>> origin/ui/rename-blob-resource-update
         root.addView(text(tr("Full image over USB (rescue, new partition table, bootloader). Plug the watch into the phone with a USB-C OTG cable.", "Полный образ по USB (восстановление, новая таблица разделов, загрузчик). Подключите часы к телефону кабелем USB-C OTG."), 13f))
         keepBox = CheckBox(this).apply { text = tr("Keep my data (PIN, apps, photos, music, Wi-Fi)", "Сохранить мои данные (PIN, приложения, фото, музыка, Wi-Fi)"); isChecked = true }
         usbBtn = Button(this).apply { text = tr("Flash full image over USB (watch-os-full.bin)", "Прошить полный образ по USB (watch-os-full.bin)"); setOnClickListener { pickFull() } }
@@ -216,6 +221,14 @@ class MainActivity : Activity() {
         startActivityForResult(Intent.createChooser(i, tr("Choose music", "Выбор музыки")), REQ_AUDIO)
     }
 
+<<<<<<< HEAD
+=======
+    private fun pickResources() {
+        val i = Intent(Intent.ACTION_GET_CONTENT).apply { type = "*/*"; putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true); addCategory(Intent.CATEGORY_OPENABLE) }
+        startActivityForResult(Intent.createChooser(i, tr("Choose Blob animation and music files", "Выберите кадры анимации и music.wav")), REQ_RESOURCES)
+    }
+
+>>>>>>> origin/ui/rename-blob-resource-update
     private fun pickFirmware() {
         val i = Intent(Intent.ACTION_GET_CONTENT).apply { type = "*/*"; addCategory(Intent.CATEGORY_OPENABLE) }
         startActivityForResult(Intent.createChooser(i, tr("Choose watch_os.bin", "Выберите watch_os.bin")), REQ_FW)
@@ -359,6 +372,36 @@ class MainActivity : Activity() {
         }
     }
 
+<<<<<<< HEAD
+=======
+    private fun updateResources(uris: List<Uri>) {
+        val host = hostEdit.text.toString().trim()
+        val port = portEdit.text.toString().trim().toIntOrNull() ?: 8765
+        val code = codeEdit.text.toString().trim()
+        if (host.isEmpty() || code.length != 6) { say(tr("Enter watch address and 6-digit Sync code.", "Введите адрес часов и 6-значный код Sync.")); return }
+        val ids = (0..23).associate { i -> ("f" + i.toString().padStart(2, '0') + ".jpg") to i } + mapOf("music.wav" to 24)
+        val selected = uris.map { uri -> uri to ids[fileName(uri).substringAfterLast('/')] }
+        if (selected.any { it.second == null } || selected.map { it.second }.distinct().size != selected.size) { say(tr("Select only f00.jpg–f23.jpg and music.wav; no duplicates.", "Выберите только f00.jpg–f23.jpg и music.wav; без повторов.")); return }
+        busy(true)
+        worker.execute {
+            try {
+                WatchClient(host, port).use { w ->
+                    w.connect(); w.hello(code, android.os.Build.MODEL ?: "phone")
+                    selected.forEach { pair ->
+                        val uri = pair.first; val id = pair.second!!; var size = 0L; val crc = java.util.zip.CRC32()
+                        contentResolver.openInputStream(uri)!!.use { ins -> val b = ByteArray(65536); while (true) { val n = ins.read(b); if (n < 0) break; if (n > 0) { size += n; crc.update(b, 0, n) } } }
+                        if (size <= 0 || size > Proto.RESOURCE_MAX_BYTES) throw WatchException("invalid resource size")
+                        say(tr("Updating " + fileName(uri), "Обновляю " + fileName(uri)))
+                        w.sendResource(id, size, crc.value, { contentResolver.openInputStream(uri)!! }) { done, total -> runOnUiThread { progress.progress = (done * 100 / total).toInt() } }
+                    }
+                }
+                say(tr("Blob animation and music updated. Restart the watch.", "Анимация и музыка «Блоб» обновлены. Перезапустите часы."))
+            } catch (e: Exception) { say(tr("Blob files update failed: " + (e.message ?: e.javaClass.simpleName), "Не удалось обновить файлы «Блоб»: " + (e.message ?: e.javaClass.simpleName))) }
+            finally { busy(false) }
+        }
+    }
+
+>>>>>>> origin/ui/rename-blob-resource-update
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
