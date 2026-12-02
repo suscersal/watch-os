@@ -105,6 +105,18 @@ bool plat_battery(int *pct, bool *charging)
     return true;
 }
 
+// Аппаратное выключение: AXP2101, регистр 0x10 (COMMON_CONFIG), бит 0 - soft power off (XPowersLib: shutdown()).
+// Включается обратно коротким нажатием PWR. При подключённом USB контроллер может сразу включиться снова: так и задумано.
+void plat_power_off(void)
+{
+    i2c_master_dev_handle_t d = plat_esp_i2c_dev(0x34, &g_pmu);
+    if (!d) return;
+    uint8_t reg = 0x10, v;
+    if (i2c_master_transmit_receive(d, &reg, 1, &v, 1, 50) != ESP_OK) return;
+    uint8_t w[2] = { 0x10, (uint8_t)(v | 0x01) };
+    i2c_master_transmit(d, w, sizeof w, 50);
+}
+
 // Подробности для экрана «Батарея». Регистры AXP2101 (даташит, XPowersLib): 0x00 STATUS1 (бит 3 - батарея есть, бит 5 - VBUS есть),
 // 0x01 STATUS2 (биты 7..5 == 1 - идёт зарядка, биты 2..0 == 4 - зарядка закончена), 0x30 - включение каналов АЦП (бит 0 - напряжение
 // батареи, бит 4 - температура кристалла), 0x34/0x35 - напряжение батареи (14 бит, мВ), 0x3C/0x3D - температура кристалла (14 бит,

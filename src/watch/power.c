@@ -20,6 +20,7 @@
 typedef enum { ST_ON, ST_DIM, ST_OFF, ST_AOD } state_t;   // ST_AOD: экран «спит», но показывает время
 
 static int     g_dim_s = 15, g_off_s = 30, g_bright = CONFIG_WATCH_BRIGHTNESS;
+static int     g_poweroff_s = 600;   // выключить часы целиком после стольких секунд без действий; 0 - никогда
 static state_t g_state = ST_ON;
 static lv_obj_t   *g_overlay;
 static lv_timer_t *g_timer;
@@ -43,6 +44,7 @@ static void normalize(void)
     g_bright = clamp(g_bright, 5, 100);
     g_dim_s  = clamp(g_dim_s, 0, 3600);
     g_off_s  = clamp(g_off_s, 0, 3600);
+    g_poweroff_s = clamp(g_poweroff_s, 0, 86400);
     if (g_dim_s && g_off_s && g_off_s <= g_dim_s) g_off_s = g_dim_s + 15;
 }
 
@@ -139,6 +141,14 @@ static void tick_cb(lv_timer_t *t)
     else if (g_off_s && idle >= (uint32_t)g_off_s)      want = g_aod ? ST_AOD : ST_OFF;
     else if (g_dim_s && idle >= (uint32_t)g_dim_s) want = ST_DIM;
     set_state(want);
+
+    // Полное выключение: часы не трогали g_poweroff_s секунд. Не выключаем при зарядке, во время долгих операций и в AOD
+    // (его включают, чтобы экран оставался с временем).
+    if (g_poweroff_s && idle >= (uint32_t)g_poweroff_s && !g_keep_awake && g_state != ST_AOD) {
+        int pct; bool chg;
+        if (plat_battery(&pct, &chg) && chg) return;
+        plat_power_off();
+    }
 }
 
 static void overlay_cb(lv_event_t *e)
@@ -154,6 +164,7 @@ static void save(void)
     cJSON_AddNumberToObject(o, "dim", g_dim_s);
     cJSON_AddNumberToObject(o, "off", g_off_s);
     cJSON_AddNumberToObject(o, "brightness", g_bright);
+    cJSON_AddNumberToObject(o, "poweroff", g_poweroff_s);
     cJSON_AddBoolToObject(o, "raise", g_raise);
     cJSON_AddBoolToObject(o, "aod", g_aod);
     char *txt = cJSON_PrintUnformatted(o);
@@ -172,6 +183,7 @@ static void load(void)
     if (cJSON_IsNumber(v = cJSON_GetObjectItemCaseSensitive(o, "dim")))        g_dim_s  = (int)v->valuedouble;
     if (cJSON_IsNumber(v = cJSON_GetObjectItemCaseSensitive(o, "off")))        g_off_s  = (int)v->valuedouble;
     if (cJSON_IsNumber(v = cJSON_GetObjectItemCaseSensitive(o, "brightness"))) g_bright = (int)v->valuedouble;
+    if (cJSON_IsNumber(v = cJSON_GetObjectItemCaseSensitive(o, "poweroff"))) g_poweroff_s = (int)v->valuedouble;
     if (cJSON_IsBool(v = cJSON_GetObjectItemCaseSensitive(o, "aod")))        g_aod    = cJSON_IsTrue(v);
     cJSON_Delete(o);
 }
@@ -211,6 +223,9 @@ void power_set_backend(void (*set_brightness_pct)(int pct))
     g_backend = set_brightness_pct;
     apply_brightness();
 }
+
+int  power_get_poweroff_s(void) { return g_poweroff_s; }
+void power_set_poweroff_s(int s) { g_poweroff_s = s; normalize(); save(); }
 
 void power_get_settings(int *dim_s, int *off_s, int *brightness_pct)
 {

@@ -10,6 +10,7 @@ static lv_obj_t *scr, *body, *bright_label;
 // 0 = никогда
 static const int dim_opts[] = { 0, 15, 30, 60, 300 };
 static const int off_opts[] = { 0, 30, 60, 300, 600 };
+static const int poweroff_opts[] = { 0, 300, 600, 1800, 3600 };
 #define NOPT 5
 
 static void deleted_cb(lv_event_t *e) { LV_UNUSED(e); scr = body = bright_label = NULL; }
@@ -47,6 +48,7 @@ static void dropdown_cb(lv_event_t *e)
     lv_obj_t *dd = lv_event_get_target_obj(e);
     uint32_t sel = lv_dropdown_get_selected(dd);
     if (sel >= NOPT) return;
+    if (lv_event_get_user_data(e) == (void *)poweroff_opts) { power_set_poweroff_s(poweroff_opts[sel]); return; }
     int dim, off, br;
     power_get_settings(&dim, &off, &br);
     if (lv_event_get_user_data(e) == (void *)dim_opts) dim = dim_opts[sel];
@@ -104,6 +106,7 @@ void display_open(lv_obj_t *launcher)
 
     add_dropdown("Затемнять через", "Никогда\n15 с\n30 с\n1 мин\n5 мин", dim_opts, dim);
     add_dropdown("Выключать экран через", "Никогда\n30 с\n1 мин\n5 мин\n10 мин", off_opts, off);
+    add_dropdown("Выключать часы через", "Никогда\n5 мин\n10 мин\n30 мин\n1 ч", poweroff_opts, power_get_poweroff_s());
 
     lv_obj_t *row = lv_obj_create(body);                       // «Raise to wake»: экран включается при подъёме руки
     lv_obj_remove_style_all(row);

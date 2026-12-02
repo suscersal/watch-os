@@ -8,6 +8,11 @@ void power_init(const char *data_root);                 // читает <root>/p
 // Платформа задаёт, как менять яркость (ESP32: яркость AMOLED через BSP). На ПК не нужен: накладка и так чёрная.
 void power_set_backend(void (*set_brightness_pct)(int pct));
 
+// Полное выключение питания при бездействии (по умолчанию 600 с = 10 минут; 0 = никогда). Не срабатывает во время зарядки,
+// долгих операций (power_keep_awake) и в режиме AOD. Включается кнопкой PWR.
+int  power_get_poweroff_s(void);
+void power_set_poweroff_s(int s);                       // применяет и сохраняет
+
 void power_get_settings(int *dim_s, int *off_s, int *brightness_pct);   // dim_s/off_s: 0 = никогда
 void power_set_settings(int dim_s, int off_s, int brightness_pct);      // применяет и сохраняет
 void power_preview_brightness(int brightness_pct);                      // применяет без сохранения (ползунок)

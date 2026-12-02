@@ -65,6 +65,8 @@ bool plat_battery(int *pct, bool *charging)
     return true;
 }
 
+void plat_power_off(void) { printf("[plat] power off (симулятор: питание не отключается)\n"); }
+
 bool plat_battery_info(plat_batt_info_t *o)
 {
     int pct; bool chg;
