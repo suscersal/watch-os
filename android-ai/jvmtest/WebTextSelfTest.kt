@@ -28,7 +28,7 @@ fun main() {
     val many = (1..20).joinToString(" ") { "x [$it]" }
     val links = (1..20).map { WebText.Link("l$it", "https://a/$it") }
     val cd = WebText.forChunk(many, links)
-    check("links per chunk capped", cd.links.size == 12 && !cd.text.contains("[13]") && cd.text.contains("[12]"))
+    check("links per chunk capped", cd.links.size == 8 && !cd.text.contains("[9]") && cd.text.contains("[8]"))
     val js = WebText.pageJson("T\"q", ch, p.links, 1)
     check("pageJson shape", js.startsWith("{\"title\":\"T\\\"q\",\"n\":") && js.contains("\"p\":1"))
 
@@ -44,7 +44,7 @@ fun main() {
     val many2 = (1..10).joinToString(" ") { "[ф$it]" }
     val imgs10 = (1..10).map { WebText.Img("a$it", "https://i/$it") }
     val cd2 = WebText.forChunk(many2, emptyList(), imgs10)
-    check("imgs per chunk capped", cd2.imgs.size == 6 && !cd2.text.contains("[ф7]") && cd2.text.contains("[ф6]"))
+    check("imgs per chunk capped", cd2.imgs.size == 4 && !cd2.text.contains("[ф5]") && cd2.text.contains("[ф4]"))
     val pj = WebText.pageJson("T", listOf("x [ф1]"), emptyList(), 0, listOf(WebText.Img("alt\"q", "https://i/1")))
     check("pageJson imgs", pj.contains("\"imgs\":[{\"i\":1,\"a\":\"alt\\\"q\",\"u\":\"https://i/1\"}]"))
 

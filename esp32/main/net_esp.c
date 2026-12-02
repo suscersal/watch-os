@@ -289,3 +289,10 @@ bool net_download(const char *url, size_t expect, net_chunk_cb cb, void *ud, cha
     if (expect && d.got != expect) { snprintf(err, errn, "Download interrupted"); return false; }
     return true;
 }
+
+// Для web.c (cJSON): мелкие выделения в PSRAM, чтобы не съедать внутреннюю RAM (malloc до 256 байт идёт именно в неё).
+void *plat_alloc_psram(size_t n)
+{
+    void *p = heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    return p ? p : malloc(n);
+}

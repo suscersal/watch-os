@@ -24,14 +24,14 @@ int main(void)
     web_result_t rs[WEB_MAX_RESULTS];
     int n = web_parse_search("{\"results\":[{\"t\":\"Котлин\",\"s\":\"язык\",\"u\":\"https://a.org/\"},{\"t\":\"без адреса\",\"s\":\"x\",\"u\":\"\"},{\"t\":\"B\",\"s\":\"\",\"u\":\"https://b.org/x\"}]}", rs, WEB_MAX_RESULTS);
     CHECK(n == 2 && !strcmp(rs[0].title, "Котлин") && !strcmp(rs[1].url, "https://b.org/x"));
-    CHECK(web_parse_search("not json", rs, 8) == -1 && web_parse_search("{\"x\":1}", rs, 8) == -1);
+    CHECK(web_parse_search("not json", rs, WEB_MAX_RESULTS) == -1 && web_parse_search("{\"x\":1}", rs, WEB_MAX_RESULTS) == -1);
     CHECK(web_parse_search("{\"results\":[{\"u\":\"a\"},{\"u\":\"b\"},{\"u\":\"c\"}]}", rs, 2) == 2);
 
     // слишком длинный заголовок режется по границе символа (кириллица - 2 байта)
     char big[400] = "{\"results\":[{\"t\":\"";
     for (int i = 0; i < 100; i++) strcat(big, "я");
     strcat(big, "\",\"u\":\"https://c\"}]}");
-    CHECK(web_parse_search(big, rs, 8) == 1 && strlen(rs[0].title) == 94 && (unsigned char)rs[0].title[93] == 0x8F);
+    CHECK(web_parse_search(big, rs, WEB_MAX_RESULTS) == 1 && strlen(rs[0].title) == 94 && (unsigned char)rs[0].title[93] == 0x8F);
 
     web_page_t *pg = malloc(sizeof *pg);
     CHECK(web_parse_page("{\"title\":\"T\",\"n\":3,\"p\":1,\"text\":\"Привет [1]\\nмир\",\"links\":[{\"i\":1,\"t\":\"l1\",\"u\":\"https://x/1\"}]}", pg));
@@ -53,7 +53,7 @@ int main(void)
     // запросы
     char err[96] = "";
     g_reply = "{\"results\":[{\"t\":\"A\",\"s\":\"s\",\"u\":\"https://a\"}]}";
-    CHECK(web_search("кот \"и\" пёс", rs, 8, err, sizeof err) == 1);
+    CHECK(web_search("кот \"и\" пёс", rs, WEB_MAX_RESULTS, err, sizeof err) == 1);
     CHECK(!strcmp(g_path, "/search") && strstr(g_body, "\"q\":") && strstr(g_body, "\\\"и\\\""));
     g_reply = "{\"title\":\"T\",\"n\":1,\"p\":0,\"text\":\"t\",\"links\":[]}";
     CHECK(web_page("https://a/b?c=1", 2, pg, err, sizeof err));
@@ -62,10 +62,10 @@ int main(void)
     im = web_image("https://i/1.jpg", &il, err, sizeof err);
     CHECK(im && il == 6 && !strcmp(g_path, "/img") && strstr(g_body, "\"url\":\"https://i/1.jpg\"")); free(im);
     g_reply = NULL;
-    CHECK(web_search("x", rs, 8, err, sizeof err) == -1 && !strcmp(err, "Phone app not running"));
+    CHECK(web_search("x", rs, WEB_MAX_RESULTS, err, sizeof err) == -1 && !strcmp(err, "Phone app not running"));
     CHECK(!web_page("https://a", 0, pg, err, sizeof err));
     g_reply = "garbage";
-    CHECK(web_search("x", rs, 8, err, sizeof err) == -1 && !strcmp(err, "Bad answer from phone"));
+    CHECK(web_search("x", rs, WEB_MAX_RESULTS, err, sizeof err) == -1 && !strcmp(err, "Bad answer from phone"));
     free(pg);
 
     // адрес или поиск

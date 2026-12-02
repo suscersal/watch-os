@@ -11,11 +11,11 @@ import java.text.Normalizer
  */
 object WebText {
     const val CHUNK_BYTES = 1500       // текст одной «страницы» на часах
-    const val LINKS_PER_CHUNK = 12
+    const val LINKS_PER_CHUNK = 8
     const val MAX_LINKS = 200
     const val MAX_URL_BYTES = 250      // на часах url до 255 байт с нулём
     const val MAX_IMAGES = 60
-    const val IMGS_PER_CHUNK = 6
+    const val IMGS_PER_CHUNK = 4
     const val MAX_CHUNKS = 40          // страница длиннее ~60 КБ текста обрезается
 
     class Link(val text: String, val url: String)
@@ -251,7 +251,7 @@ object WebText {
 
     fun isBlockedSearch(html: String) = html.contains("anomaly-modal", true) || html.contains("challenge-form", true) || html.contains("g-recaptcha", true)
 
-    fun parseSearch(html: String, max: Int = 8): List<Result> {
+    fun parseSearch(html: String, max: Int = 6): List<Result> {
         val ms = reResultA.findAll(html).toList()
         val out = ArrayList<Result>()
         for ((i, m) in ms.withIndex()) {

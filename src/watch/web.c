@@ -7,6 +7,21 @@
 
 #define WEB_TIMEOUT_S 40
 
+// Узлы cJSON (по 64 байта) и их строки меньше 256 байт malloc кладёт во внутреннюю RAM, которой на плате мало (~20 КБ).
+// Платформа может дать plat_alloc_psram (esp32/main/net_esp.c); на ПК символа нет и берётся обычный malloc.
+extern void *plat_alloc_psram(size_t n) __attribute__((weak));
+
+static void *json_alloc(size_t n) { return plat_alloc_psram ? plat_alloc_psram(n) : malloc(n); }
+
+static cJSON *json_parse(const char *s)
+{
+    cJSON_Hooks h = { json_alloc, free };
+    cJSON_InitHooks(&h);
+    cJSON *j = cJSON_Parse(s);
+    cJSON_InitHooks(NULL);                          // дальше обычные malloc/free; free() освобождает память из любой кучи
+    return j;
+}
+
 static void copy_str(char *dst, size_t n, const cJSON *v)
 {
     if (!n) return;
@@ -24,7 +39,7 @@ static void copy_str(char *dst, size_t n, const cJSON *v)
 
 int web_parse_search(const char *json, web_result_t *out, int max)
 {
-    cJSON *j = cJSON_Parse(json);
+    cJSON *j = json_parse(json);
     if (!j) return -1;
     const cJSON *arr = cJSON_GetObjectItemCaseSensitive(j, "results");
     if (!cJSON_IsArray(arr)) { cJSON_Delete(j); return -1; }
@@ -45,7 +60,7 @@ int web_parse_search(const char *json, web_result_t *out, int max)
 bool web_parse_page(const char *json, web_page_t *out)
 {
     memset(out, 0, sizeof *out);
-    cJSON *j = cJSON_Parse(json);
+    cJSON *j = json_parse(json);
     if (!j) return false;
     copy_str(out->title, sizeof out->title, cJSON_GetObjectItemCaseSensitive(j, "title"));
     copy_str(out->text, sizeof out->text, cJSON_GetObjectItemCaseSensitive(j, "text"));
@@ -108,7 +123,7 @@ size_t web_b64_decode(const char *in, uint8_t *out, size_t outn)
 uint8_t *web_parse_image(const char *json, size_t *len)
 {
     *len = 0;
-    cJSON *j = cJSON_Parse(json);
+    cJSON *j = json_parse(json);
     if (!j) return NULL;
     const cJSON *b = cJSON_GetObjectItemCaseSensitive(j, "jpg");
     uint8_t *out = NULL;

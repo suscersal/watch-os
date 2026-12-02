@@ -6,9 +6,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define WEB_MAX_RESULTS 8
-#define WEB_MAX_LINKS   12
-#define WEB_MAX_IMGS    6
+#define WEB_MAX_RESULTS 6
+#define WEB_MAX_LINKS   8
+#define WEB_MAX_IMGS    4
 #define WEB_IMG_MAX_JSON (96 * 1024)   // ответ с картинкой: JPEG до ~45 КБ в base64
 #define WEB_TEXT_MAX    1700     // кусок текста (телефон режет по 1500 байт)
 #define WEB_URL_MAX     256
