@@ -268,6 +268,10 @@ static void dlg_finish(bool ok)
     if (!dlg) return;
     sys_confirm_cb cb = dlg_cb;
     void *ud = dlg_ud;
+    // Удаление отложенное (мы внутри обработчика кнопки диалога), а колбэк может сразу начать долгую блокирующую работу
+    // с lv_refr_now (обновление прошивки, установка приложений). Пока диалог не удалён, он остаётся на экране и закрывает
+    // собой прогресс: поэтому прячем его немедленно.
+    lv_obj_add_flag(dlg, LV_OBJ_FLAG_HIDDEN);
     lv_obj_delete_async(dlg);
     dlg = NULL; dlg_cb = NULL; dlg_ud = NULL;
     if (cb) cb(ok, ud);
