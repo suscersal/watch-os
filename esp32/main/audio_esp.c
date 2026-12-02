@@ -235,21 +235,16 @@ static void wav_header(uint8_t *h, uint32_t data_bytes)
     memcpy(h + 36, "data", 4);  put32(h + 40, data_bytes);
 }
 
-// Как и воспроизведение: задача и буферы создаются один раз при старте (audio_esp_init), пока внутренняя куча не
-// фрагментирована. Раньше xTaskCreate(стек 8192) вызывался на каждую запись, а после Wi-Fi самый большой свободный
-// блок внутренней RAM был 7680 Б -> «ALLOC FAIL 8192B caps=0x804», запись не стартовала.
-static SemaphoreHandle_t s_rec_go;
-static rec_t *s_rec_job;
-static int16_t *s_rec_in, *s_rec_out;
-
-static void rec_run(rec_t *r)
+static void rec_task(void *arg)
 {
-    int16_t *in = s_rec_in, *out = s_rec_out;
+    rec_t *r = arg;
+    int16_t *in = malloc(CHUNK * sizeof(int16_t));
+    int16_t *out = malloc((CHUNK * AUDIO_REC_RATE / BUS_RATE + 4) * sizeof(int16_t));
     rs_t rs;
     rs_init(&rs, BUS_RATE, AUDIO_REC_RATE);
     uint32_t bytes = 0;
 
-    while (!s_rec_stop) {
+    while (in && out && !s_rec_stop) {
         if (esp_codec_dev_read(s_mic, in, CHUNK * sizeof(int16_t)) != ESP_CODEC_DEV_OK) break;
         if (s_rec_pause) { s_level = 0; continue; }              // на паузе читаем и выбрасываем, чтобы шина не переполнялась
         int peak = 0;
@@ -267,25 +262,15 @@ static void rec_run(rec_t *r)
     fwrite(h, 1, sizeof h, r->f);
     fclose(r->f);
     esp_codec_dev_close(s_mic);
-    free(r);
+    free(in); free(out); free(r);
     s_level = 0;
     s_rec_alive = false;
-}
-
-static void rec_worker(void *arg)
-{
-    for (;;) {
-        xSemaphoreTake(s_rec_go, portMAX_DELAY);
-        rec_t *r = s_rec_job;
-        s_rec_job = NULL;
-        if (r) rec_run(r);
-    }
+    vTaskDelete(NULL);
 }
 
 static bool hw_rec_start(const char *path)
 {
     if (s_rec_alive) return false;
-    if (!s_rec_go) { ESP_LOGE(TAG, "rec_start: рабочая задача не создана"); return false; }
     FILE *f = fopen(path, "wb");
     if (!f) return false;
     uint8_t h[44];
@@ -302,8 +287,11 @@ static bool hw_rec_start(const char *path)
     s_rec_stop = s_rec_pause = false;
     s_level = 0;
     s_rec_alive = true;
-    s_rec_job = r;
-    xSemaphoreGive(s_rec_go);
+    if (xTaskCreate(rec_task, "rec", 8192, r, 5, NULL) != pdPASS) {
+        s_rec_alive = false;
+        esp_codec_dev_close(s_mic); fclose(f); free(r);
+        return false;
+    }
     return true;
 }
 
@@ -351,23 +339,6 @@ esp_err_t audio_esp_init(void)
                  (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
         s_play_go = NULL;
         return ESP_ERR_NO_MEM;
-    }
-    // Задача записи: не критична для остального звука, поэтому при нехватке памяти только предупреждаем.
-    s_rec_in  = big_alloc(CHUNK * sizeof(int16_t));
-    s_rec_out = big_alloc((CHUNK * AUDIO_REC_RATE / BUS_RATE + 4) * sizeof(int16_t));
-    s_rec_go  = xSemaphoreCreateBinary();
-    bool rec_ok = s_rec_in && s_rec_out && s_rec_go;
-    if (rec_ok) {
-        static const uint32_t stacks[] = { 6144, 4096 };
-        rec_ok = false;
-        for (int i = 0; i < 2 && !rec_ok; i++)
-            rec_ok = xTaskCreate(rec_worker, "rec", stacks[i], NULL, 5, NULL) == pdPASS;
-    }
-    if (!rec_ok) {
-        ESP_LOGE(TAG, "не удалось создать задачу записи (внутр. своб. %u, макс. блок %u)",
-                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
-                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
-        s_rec_go = NULL;
     }
     s_spk = bsp_audio_codec_speaker_init();
     s_mic = bsp_audio_codec_microphone_init();
