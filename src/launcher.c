@@ -131,6 +131,9 @@ void watch_launcher_home(void)
     if (g_group[0] && launcher) open_group("");
 }
 
+// Лаунчер снова на экране (любое приложение закрыто любым способом): человек больше ни в одной службе.
+static void launcher_shown_cb(lv_event_t *e) { LV_UNUSED(e); memguard_set_foreground(NULL); }
+
 static void app_cb(lv_event_t *e)
 {
     const app_info_t *a = lv_event_get_user_data(e);
@@ -138,6 +141,7 @@ static void app_cb(lv_event_t *e)
     if (a->is_folder)    { open_group(a->id); return; }
     memlog_app_open(a->id);                  // журнал памяти: какое приложение открыто и сколько RAM было до него
     ws_set_accent(a->color);                 // цвет приложения: заголовок экрана, ползунки, шапка таблиц
+    memguard_set_foreground(a->id);          // где человек сейчас: эту службу режим экономии памяти не трогает
     if (a->builtin) a->builtin(launcher);    // системное приложение (Install)
     else            app_runtime_launch(a, launcher);
 }
@@ -146,6 +150,7 @@ void watch_launcher_create(void)
 {
     printf("LTRACE 0: start\n");
     launcher = lv_screen_active();
+    lv_obj_add_event_cb(launcher, launcher_shown_cb, LV_EVENT_SCREEN_LOADED, NULL);
     lv_obj_set_style_bg_color(launcher, lv_color_black(), 0);
     lv_obj_set_style_pad_all(launcher, 0, 0);
     lv_obj_remove_flag(launcher, LV_OBJ_FLAG_SCROLLABLE);
@@ -166,7 +171,7 @@ void watch_launcher_create(void)
     update_note_init(WATCH_ROOT "data");     // сообщение «Обновлено до …» после перезагрузки с новой прошивкой
     memlog_init(WATCH_ROOT "data");          // журнал нехватки памяти: data/memlog.txt (выгрузка с телефона)
     memlog_ui_init();                        // окно «Не хватает памяти» и запись просадок
-    memguard_register("gallery", gallery_mem_shed);   // режим экономии памяти (см. memguard.h)
+    memguard_register("sys_gallery", gallery_mem_shed);   // режим экономии памяти (см. memguard.h)
     printf("LTRACE 6 ok: power_init\n");
     battery_init();                          // история заряда для экрана «Батарея»
     music_init(WATCH_ROOT "data");           // музыка: data/music/*.wav

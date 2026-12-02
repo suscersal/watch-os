@@ -6,6 +6,8 @@
 static int fails, hook_on, hook_off, late_state;
 static void hook(bool shed) { if (shed) hook_on++; else hook_off++; }
 static void late_hook(bool shed) { late_state = shed ? 1 : 0; }
+static int g_state, g_calls;
+static void gal(bool shed) { g_state = shed; g_calls++; }
 #define CHECK(c, msg) do { if (!(c)) { printf("FAIL: %s\n", msg); fails++; } else printf("ok:   %s\n", msg); } while (0)
 
 int main(void)
@@ -40,6 +42,35 @@ int main(void)
     // Давний выход: ожидание снова стандартное
     memguard_tick(t += 1000, 3);
     CHECK(memguard_active() && memguard_calm_ms() == MEMGUARD_CALM_MS, "после долгого спокойствия ожидание вернулось к обычному");
+
+    // Служба, в которой человек сейчас, режимом не отключается
+    {
+        memguard_tick(t += MEMGUARD_CALM_MAX_MS + 1, 0);              // режим выключен
+        memguard_register("gal", gal);
+        unsigned gi = memguard_hook_count() - 1;
+        memguard_set_foreground("gal");
+        memguard_tick(t += 1000, 3);
+        CHECK(memguard_active() && g_state == 0 && !memguard_hook_shed(gi) && memguard_hook_busy(gi), "открытая служба при нехватке памяти не отключается");
+        memguard_set_foreground(NULL);
+        CHECK(g_state == 1 && memguard_hook_shed(gi), "вышли из службы - режим её приглушает");
+        memguard_set_foreground("gal");
+        CHECK(g_state == 0, "зашли обратно - служба снова полностью включена");
+        int calls = g_calls;
+        memguard_set_foreground("gal");
+        CHECK(g_calls == calls, "повторный вход хук лишний раз не зовёт");
+        memguard_set_foreground(NULL);
+        memguard_tick(t += MEMGUARD_CALM_MAX_MS + 1, 0);
+        CHECK(!memguard_active() && g_state == 0, "режим выключился - служба работает");
+        // ручное отключение из диспетчера
+        memguard_hook_set_manual(gi, true);
+        CHECK(g_state == 1 && memguard_hook_shed(gi) && memguard_hook_manual(gi), "ручное отключение работает без режима");
+        memguard_set_foreground("gal");
+        CHECK(g_state == 0, "открытую службу ручное отключение не держит");
+        memguard_set_foreground(NULL);
+        CHECK(g_state == 1, "вышли - ручное отключение вернулось");
+        memguard_hook_set_manual(gi, false);
+        CHECK(g_state == 0 && !memguard_hook_shed(gi), "ручное включение");
+    }
 
     // Переполнение счётчика времени
     t = 0xFFFFFF00u;

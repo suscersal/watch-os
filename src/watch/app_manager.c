@@ -20,6 +20,7 @@
 #include "clock_app.h"
 #include "update_app.h"
 #include "gallery_app.h"
+#include "taskmgr_app.h"
 #include "files_app.h"
 #include "messages_app.h"
 #include "browser_app.h"
@@ -176,6 +177,7 @@ static void register_system_apps(void)
 
     reg_folder(GRP_SYSTEM, "Система", 0x6B7280);
     reg_app("sys_settings", "Настройки",    "settings", 0x3B82F6, GRP_SYSTEM, settings_open);
+    reg_app("sys_taskmgr",  "Диспетчер",    "list",     0x64748B, GRP_SYSTEM, taskmgr_open);   // память и фоновые службы (taskmgr_app.c)
     reg_app("sys_display",  "Экран",     "video",   0xD946EF, GRP_SYSTEM, display_open);
     reg_app("sys_sync",     "Связь",        "refresh", 0x14B8A6, GRP_SYSTEM, sync_app_open);
     reg_app("sys_files",    "Файлы",       "folder",  0xFACC15, GRP_SYSTEM, files_open);
