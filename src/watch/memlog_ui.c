@@ -18,12 +18,14 @@ static void timer_cb(lv_timer_t *t)
     if (g_shown && now - g_last_ms < DIALOG_GAP_MS) return;
     g_shown = true;
     g_last_ms = now;
+    // Коротко и с виновником: окно маленькое, длинный текст обрезается. Функция и флаги - из ESP-IDF (heap_caps),
+    // по ним видно, кто просит память (DMA, internal и т.п.), даже если журнал выгрузить нельзя.
     char msg[300];
     snprintf(msg, sizeof msg,
-             "Не хватило оперативной памяти: нужно %u Б, свободно %u Б, самый большой блок %u Б%s%s.\n"
-             "Журнал можно выгрузить в приложении на телефоне: «Выгрузить журнал памяти».",
-             (unsigned)f.first_size, (unsigned)f.int_free, (unsigned)f.int_largest,
-             f.app[0] ? ", приложение " : "", f.app);
+             "Нужно %u Б, флаги 0x%x, в %s.\nСвободно %u Б, блок %u Б%s%s.",
+             (unsigned)f.first_size, f.first_caps, f.first_fn,
+             (unsigned)f.int_free, (unsigned)f.int_largest,
+             f.app[0] ? ", прил. " : "", f.app);
     sys_confirm("Не хватает памяти", msg, NULL, NULL);
 }
 
