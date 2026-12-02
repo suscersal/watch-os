@@ -51,29 +51,30 @@ jobs:
           # MissingKconfigError (LV_USE_FREETYPE), потому что Kconfig LVGL ещё не скачан. В новых 2.x это обработано.
           command: export IDF_CCACHE_ENABLE=1 CCACHE_DIR="$(cd .. && pwd)/.ccache" CCACHE_BASEDIR="$(cd .. && pwd)" CCACHE_COMPILERCHECK=content CCACHE_MAXSIZE=500M && mkdir -p "$CCACHE_DIR" && (command -v ccache && ccache -z || echo "!!! ccache NOT FOUND") && pip install -U "idf-component-manager>=2.4,<3" && idf.py build && ccache -s && idf.py merge-bin -o watch-os-full.bin && sh decode_bt.sh
 
-      # Артефакты не нужны: сборка сразу становится релизом.
-      # Тег v* (git tag v0.1.0 && git push --tags) - обычный релиз; любая другая сборка ветки main - пред-релиз build-<коммит>.
-      # Прошивка и APK одного коммита попадают в один и тот же релиз (тег общий).
-      - name: Release tag
-        id: rel
+      # Сборка уходит в релиз "latest" (его читают часы), отдельных релизов build-<коммит> больше нет.
+      # Обычный релиз делается только для тега v* (git tag v0.1.0 && git push --tags).
+      - name: Keep build files for the "latest" job
         if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
-        run: |
-          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
-            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
-            echo "pre=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "tag=build-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
-            echo "pre=true" >> "$GITHUB_OUTPUT"
-          fi
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          retention-days: 1
+          if-no-files-found: error
+          path: |
+            esp32/build/watch-os-full.bin
+            esp32/build/watch_os.bin
+            esp32/build/storage.bin
+            esp32/build/watch_os.elf
+            esp32/build/backtrace-decoded.txt
 
-      - name: Publish release
-        if: steps.rel.outputs.tag != ''
+      - name: Publish release (v* tags)
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.rel.outputs.tag }}
+          tag_name: ${{ github.ref_name }}
           target_commitish: ${{ github.sha }}
-          name: ${{ steps.rel.outputs.tag }}
-          prerelease: ${{ steps.rel.outputs.pre == 'true' }}
+          name: ${{ github.ref_name }}
+          prerelease: false
           body: |
             Прошивка часов Waveshare ESP32-S3-Touch-AMOLED-2.06.
 
@@ -91,31 +92,47 @@ jobs:
             esp32/build/watch_os.elf
             esp32/build/backtrace-decoded.txt
 
-  # Часы спрашивают у GitHub один фиксированный релиз с тегом "latest": список релизов GitHub идёт не по времени,
-  # и "первым" оказывался случайный build-<хеш>. Здесь "latest" пересоздаётся копией самой свежей сборки.
+  # Часы спрашивают у GitHub один фиксированный релиз с тегом "latest". Он ОДИН и обновляется на месте:
+  # раньше его удаляли и создавали заново, и пока грузились файлы, часы видели пустой релиз ("No firmware in the latest release").
+  # Теперь релиз не пропадает: двигаем тег, заменяем файлы (watch_os.bin последним, ему нужны секунды), потом название и коммит.
   latest:
     needs: build
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     concurrency:
-      group: latest-release
+      group: latest-esp32
       cancel-in-progress: false
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - name: Recreate release "latest"
+      - uses: actions/download-artifact@v4
+        with:
+          name: firmware
+          path: dl
+      - name: Update release "latest"
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
-            tag="${GITHUB_REF_NAME}"
-          else
-            tag="build-${GITHUB_SHA::7}"
-            # Если за время сборки в main появился более новый коммит, "latest" оставляем его сборке.
-            tip="$(gh api "repos/${GH_REPO}/commits/main" --jq .sha)"
-            if [[ "$tip" != "$GITHUB_SHA" ]]; then echo "main ушёл вперёд ($tip), пропускаю"; exit 0; fi
+          set -euo pipefail
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then label="${GITHUB_REF_NAME}"; else label="build-${GITHUB_SHA::7}"; fi
+          # Сборки могут закончиться не по порядку: если в "latest" уже более новый коммит, назад не откатываем.
+          cur="$(gh release view latest --json body --jq .body 2>/dev/null | grep -o 'Коммит: [0-9a-f]\{40\}' | head -1 | cut -d' ' -f2 || true)"
+          if [[ -n "$cur" && "$cur" != "$GITHUB_SHA" ]]; then
+            st="$(gh api "repos/${GH_REPO}/compare/${GITHUB_SHA}...${cur}" --jq .status 2>/dev/null || true)"
+            if [[ "$st" == "ahead" ]]; then echo "latest уже на более новом коммите $cur, пропускаю"; exit 0; fi
           fi
-          mkdir dl
-          gh release download "$tag" --dir dl
-          gh release delete latest --cleanup-tag --yes || true
-          gh release create latest dl/* --target "$GITHUB_SHA" --title "latest ($tag)" --prerelease \
-            --notes "Копия релиза $tag. Эту ссылку читают часы при обновлении. Коммит: $GITHUB_SHA"
+          {
+            echo "Прошивка часов Waveshare ESP32-S3-Touch-AMOLED-2.06 (сборка $label). Эту ссылку читают часы при обновлении."
+            echo
+            echo 'Обновить по воздуху: меню часов, Обновление. Или `watch_os.bin` на телефон, Watch Sync, Update firmware.'
+            echo 'Прошить целиком: `esptool.py --chip esp32s3 -p <порт> write_flash 0x0 watch-os-full.bin`'
+            echo "Коммит: ${GITHUB_SHA}"
+          } > notes.md
+          if ! gh release view latest >/dev/null 2>&1; then
+            gh release create latest --prerelease --target "$GITHUB_SHA" --title "latest ($label)" --notes-file notes.md
+          fi
+          gh api -X PATCH "repos/${GH_REPO}/git/refs/tags/latest" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+          files=()
+          for f in watch-os-full.bin storage.bin watch_os.elf backtrace-decoded.txt; do [[ -f "dl/$f" ]] && files+=("dl/$f"); done
+          gh release upload latest "${files[@]}" --clobber
+          gh release upload latest dl/watch_os.bin --clobber
+          gh release edit latest --target "$GITHUB_SHA" --title "latest ($label)" --notes-file notes.md --prerelease
