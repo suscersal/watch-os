@@ -5,7 +5,7 @@
 #include "memlog.h"
 #include "sys_ui.h"
 
-#define DIALOG_GAP_MS 20000     // не чаще одного окна в 20 с, в журнал пишется каждый отказ
+#define TOAST_GAP_MS 20000      // не чаще одного уведомления в 20 с, в журнал пишется каждый отказ
 
 static uint32_t g_last_ms;
 static bool     g_shown;
@@ -29,18 +29,18 @@ static void timer_cb(lv_timer_t *t)
     }
     if (!hard || memguard_active()) return;
     uint32_t now = lv_tick_get();
-    if (g_shown && now - g_last_ms < DIALOG_GAP_MS) return;
+    if (g_shown && now - g_last_ms < TOAST_GAP_MS) return;
     g_shown = true;
     g_last_ms = now;
-    // Коротко и с виновником: окно маленькое, длинный текст обрезается. Функция и флаги - из ESP-IDF (heap_caps),
-    // по ним видно, кто просит память (DMA, internal и т.п.), даже если журнал выгрузить нельзя.
-    char msg[300];
+    // Уведомление (тост), а не окно с кнопками: оно не перехватывает касания и само пропадает. Коротко и с виновником:
+    // функция и флаги - из ESP-IDF (heap_caps), по ним видно, кто просит память (DMA, internal и т.п.).
+    // Полные данные (приложение и т.д.) остаются в журнале memlog.txt.
+    char msg[160];
     snprintf(msg, sizeof msg,
-             "Нужно %u Б, флаги 0x%x, в %s.\nСвободно %u Б, блок %u Б%s%s.",
+             "Не хватает памяти: нужно %u Б (0x%x, %s)\nСвободно %u Б, блок %u Б",
              (unsigned)f.first_size, f.first_caps, f.first_fn,
-             (unsigned)f.int_free, (unsigned)f.int_largest,
-             f.app[0] ? ", прил. " : "", f.app);
-    sys_confirm("Не хватает памяти", msg, NULL, NULL);
+             (unsigned)f.int_free, (unsigned)f.int_largest);
+    sys_toast(msg);
 }
 
 void memlog_ui_init(void) { lv_timer_create(timer_cb, 500, NULL); }

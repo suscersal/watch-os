@@ -264,6 +264,7 @@ static void rec_task(void *arg)
     esp_codec_dev_close(s_mic);
     free(in); free(out); free(r);
     s_level = 0;
+    ESP_LOGI(TAG, "rec: запас стека не менее %u Б", (unsigned)uxTaskGetStackHighWaterMark(NULL) * (unsigned)sizeof(StackType_t));
     s_rec_alive = false;
     vTaskDelete(NULL);
 }
@@ -287,7 +288,17 @@ static bool hw_rec_start(const char *path)
     s_rec_stop = s_rec_pause = false;
     s_level = 0;
     s_rec_alive = true;
-    if (xTaskCreate(rec_task, "rec", 8192, r, 5, NULL) != pdPASS) {
+    // Задача живёт только пока идёт запись и отдаёт стек при остановке (постоянная задача на 6 КБ съедала внутреннюю
+    // RAM даже на рабочем столе). После Wi-Fi самый большой свободный блок бывает ~7,5 КБ, а 8192 уже не помещается,
+    // поэтому пробуем по убыванию: 6144, затем 4096. Сколько стека реально нужно, видно в логе: «rec: запас стека».
+    static const uint32_t stacks[] = { 6144, 4096 };
+    bool started = false;
+    for (int i = 0; i < 2 && !started; i++)
+        started = xTaskCreate(rec_task, "rec", stacks[i], r, 5, NULL) == pdPASS;
+    if (!started) {
+        ESP_LOGE(TAG, "запись: нет памяти под задачу (внутр. своб. %u, макс. блок %u)",
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
         s_rec_alive = false;
         esp_codec_dev_close(s_mic); fclose(f); free(r);
         return false;
