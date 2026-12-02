@@ -179,6 +179,14 @@ target_include_directories(watch_memlog_test PRIVATE ${PROJECT_SOURCE_DIR} ${PRO
 file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/memlog_test_run)
 add_custom_target(memlog_test COMMAND $<TARGET_FILE:watch_memlog_test> DEPENDS watch_memlog_test WORKING_DIRECTORY ${CMAKE_BINARY_DIR}/memlog_test_run VERBATIM)
 
+# Режим экономии памяти (memguard.c, без платформы):
+#   cmake --build build --target memguard_test
+add_executable(watch_memguard_test EXCLUDE_FROM_ALL tests/memguard_test.c src/watch/memguard.c)
+target_compile_options(watch_memguard_test PRIVATE -g -Wall -Wextra -fsanitize=address,undefined)
+target_link_options(watch_memguard_test PRIVATE -fsanitize=address,undefined)
+target_include_directories(watch_memguard_test PRIVATE ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/src)
+add_custom_target(memguard_test COMMAND watch_memguard_test DEPENDS watch_memguard_test VERBATIM)
+
 # Процент приёма (прошивка, музыка, фото) и сообщение «Обновлено до …» после перезагрузки (sync_rx.c + update_note.c, остальное заглушки):
 #   cmake --build build --target progress_rx_test
 add_executable(watch_progress_rx_test EXCLUDE_FROM_ALL tests/progress_rx_test.c src/watch/ota.c src/watch/sync_rx.c src/watch/update_note.c src/watch/paired.c src/watch/fs_posix.c src/watch/sha256.c src/watch/crc32.c ${CJSON_SRC})

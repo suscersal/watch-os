@@ -1,6 +1,7 @@
 #include "memlog_ui.h"
 #include <stdio.h>
 #include "lvgl_inc.h"
+#include "memguard.h"
 #include "memlog.h"
 #include "sys_ui.h"
 
@@ -13,7 +14,20 @@ static void timer_cb(lv_timer_t *t)
 {
     (void)t;
     memlog_fail_t f;
-    if (!memlog_poll(&f) || !f.hard) return;
+    bool failed = memlog_poll(&f);
+    bool hard = failed && f.hard;
+    // Режим экономии памяти: несколько настоящих отказов подряд - отключаем неважные службы, пока не успокоится.
+    memguard_event_t ev = memguard_tick(lv_tick_get(), hard ? f.count : 0);
+    if (ev == MEMGUARD_ENTERED) {
+        memlog_note("MEMGUARD on: фоновые службы отключены");
+        sys_toast("Мало памяти: фоновые службы отключены");
+        return;                                 // вместо окна: оно уже показывало причину при первых отказах
+    }
+    if (ev == MEMGUARD_LEFT) {
+        memlog_note("MEMGUARD off: службы включены");
+        sys_toast("Память в норме: службы включены");
+    }
+    if (!hard || memguard_active()) return;
     uint32_t now = lv_tick_get();
     if (g_shown && now - g_last_ms < DIALOG_GAP_MS) return;
     g_shown = true;

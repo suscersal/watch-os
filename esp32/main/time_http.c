@@ -29,6 +29,7 @@
 static const char *TAG = "time_http";
 
 static TaskHandle_t s_task;
+static volatile bool s_paused;
 
 static void on_got_ip(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
@@ -77,6 +78,10 @@ static void time_http_task(void *arg)
     (void)arg;
     uint32_t retry_s = 60;
     for (;;) {
+        if (s_paused) {                                      // мало памяти: TLS-рукопожатие не затеваем
+            ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(30000));
+            continue;
+        }
         if (!wifi_is_connected()) {                          // ждём IP; оповещение придёт из on_got_ip
             ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(30000));
             continue;
@@ -91,6 +96,12 @@ static void time_http_task(void *arg)
             if (retry_s > 300) retry_s = 300;
         }
     }
+}
+
+void time_http_pause(bool pause)
+{
+    s_paused = pause;
+    if (!pause && s_task) xTaskNotifyGive(s_task);          // сразу проверить время после выхода из режима
 }
 
 void time_http_start(void)
@@ -108,5 +119,6 @@ void time_http_start(void)
     }
 }
 #else
+void time_http_pause(bool pause) { (void)pause; }
 void time_http_start(void) {}
 #endif

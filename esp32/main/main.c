@@ -17,6 +17,7 @@
 #include "imu_esp.h"
 #include "pm_esp.h"
 #include "ota_esp.h"
+#include "memguard_esp.h"
 #include "memlog_esp.h"
 #include "ntp_esp.h"
 #include "time_http.h"
@@ -169,5 +170,6 @@ void app_main(void)
         bsp_display_unlock();
     }
     ntp_esp_start();                    // после clock_init: сверка времени по сети, как только есть IP
+    memguard_esp_start();               // какие службы приглушать при нехватке памяти (см. watch/memguard.c)
     time_http_start();                  // время и часовой пояс по HTTP от сервера (без телефона); после ntp_esp_start
 }

@@ -24,9 +24,12 @@ static lv_timer_t *thumb_timer, *full_timer;   // миниатюры подгр�
 static int       thumb_next, thumb_total;
 static bool      zoomed;                       // просмотр приближен (двойное касание); тогда перетаскивание двигает кадр
 static int       pan_x, pan_y;
+static bool      g_shed;                       // режим экономии памяти: новые JPEG не декодируем
 static bool      grid_dirty;                   // список фото изменился (удаление): сетку надо перестроить
 
 static void build_grid(void);
+
+void gallery_mem_shed(bool shed) { g_shed = shed; }
 
 // ---------- буферы изображений ----------
 // Раскодирование JPEG в RGB565 и сброс кэша LVGL живут в jpeg_img.c (общий код с виджетом "image").
@@ -141,6 +144,7 @@ static void full_timer_cb(lv_timer_t *t)
 {
     LV_UNUSED(t);
     full_timer = NULL;                          // таймер с одним повтором LVGL удалит сам
+    if (g_shed) return;                         // мало памяти: остаётся миниатюра, полный кадр (~400 КБ) не декодируем
     if (!view_scr || idx < 0 || idx >= n_ids) return;
     imgbuf_t *nb = imgbuf_load(ids[idx], false);
     if (!nb) { sys_toast("Не удалось открыть фото"); return; }       // остаётся миниатюра
@@ -262,6 +266,7 @@ static void thumbs_stop(void)
 static void thumbs_tick_cb(lv_timer_t *t)
 {
     if (!grid_body || grid_dirty) { thumb_timer = NULL; lv_timer_delete(t); return; }
+    if (g_shed) return;                                                           // мало памяти: ждём, миниатюры подгрузятся после
     for (int k = 0; k < 2 && thumb_next < thumb_total; k++, thumb_next++) {
         lv_obj_t *cell = lv_obj_get_child(grid_body, thumb_next);
         imgbuf_t *b = cell ? imgbuf_load(ids[thumb_next], true) : NULL;

@@ -11,6 +11,8 @@
 #include "watch/sync_net.h"
 #include "watch/power.h"
 #include "watch/update_note.h"
+#include "watch/gallery_app.h"
+#include "watch/memguard.h"
 #include "watch/memlog.h"
 #include "watch/memlog_ui.h"
 #include "watch/ws_style.h"
@@ -164,6 +166,7 @@ void watch_launcher_create(void)
     update_note_init(WATCH_ROOT "data");     // сообщение «Обновлено до …» после перезагрузки с новой прошивкой
     memlog_init(WATCH_ROOT "data");          // журнал нехватки памяти: data/memlog.txt (выгрузка с телефона)
     memlog_ui_init();                        // окно «Не хватает памяти» и запись просадок
+    memguard_register("gallery", gallery_mem_shed);   // режим экономии памяти (см. memguard.h)
     printf("LTRACE 6 ok: power_init\n");
     battery_init();                          // история заряда для экрана «Батарея»
     music_init(WATCH_ROOT "data");           // музыка: data/music/*.wav

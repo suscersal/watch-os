@@ -26,6 +26,7 @@ static const char *TAG = "ntp";
 
 static TaskHandle_t s_task;
 static volatile bool s_synced;
+static volatile bool s_paused;
 
 // Вызывается из задачи tcpip: здесь только будим рабочую задачу. Блокировать (в т.ч. на замке LVGL) нельзя: задача LVGL
 // ходит в сеть под этим замком и может ждать ответа от tcpip - получился бы взаимный затор.
@@ -69,6 +70,7 @@ static void restart_sntp(void)
 static void on_got_ip(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     (void)arg; (void)base; (void)id; (void)data;
+    if (s_paused) return;
     restart_sntp();
 }
 
@@ -84,7 +86,15 @@ void ntp_esp_start(void)
     if (wifi_is_connected()) restart_sntp();                // IP мог прийти раньше, чем мы подписались
 }
 bool ntp_esp_synced(void) { return s_synced; }
+
+void ntp_esp_pause(bool pause)
+{
+    s_paused = pause;
+    if (pause) { if (esp_sntp_enabled()) esp_sntp_stop(); }      // освобождает сокет и буферы SNTP
+    else if (s_task && wifi_is_connected()) restart_sntp();
+}
 #else
 void ntp_esp_start(void) {}
 bool ntp_esp_synced(void) { return false; }
+void ntp_esp_pause(bool pause) { (void)pause; }
 #endif

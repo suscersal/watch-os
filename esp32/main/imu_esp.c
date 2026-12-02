@@ -45,6 +45,7 @@ static i2c_master_dev_handle_t s_imu;
 static SemaphoreHandle_t       s_mx;        // CTRL7 меняют задача подъёма руки и поток LVGL (тест гироскопа)
 static volatile bool           s_ok;        // датчик найден и настроен
 static volatile bool           s_gyro_on;   // тест гироскопа открыт
+static volatile bool           s_paused;    // режим экономии памяти: датчик выключен
 static bool                    s_acc_on;    // акселерометр включён (под s_mx)
 
 static bool rd(uint8_t reg, uint8_t *buf, size_t n)
@@ -142,6 +143,12 @@ static void imu_task(void *arg)
     TickType_t last_wake = 0;
     int dbg = 0;
     for (;;) {
+        if (s_paused) {
+            if (s_acc_on) ctrl7_apply(false);
+            n = 0;
+            vTaskDelay(pdMS_TO_TICKS(1000));
+            continue;
+        }
         // Опрашиваем часто только когда есть что будить: экран затемнён или выключен по бездействию.
         bool armed = power_raise_enabled() && (power_dimmed() || (power_screen_off() && !power_screen_forced_off()));
         bool want = armed || s_gyro_on || s_acc_req;
@@ -177,6 +184,8 @@ static void imu_task(void *arg)
 }
 
 static const imu_hw_t HW = { hw_read, hw_gyro_enable, hw_acc_enable };
+
+void imu_esp_pause(bool pause) { s_paused = pause; }
 
 void imu_esp_start(void)
 {
