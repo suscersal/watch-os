@@ -45,7 +45,7 @@ static inline const char *sync_resource_name(uint8_t id)
 }
 #define SYNC_FW_MAX_BYTES    (4u * 1024 * 1024)   // размер OTA-слота (esp32/partitions.csv)
 #define SYNC_FW_MIN_BYTES    (64u * 1024)
-#define SYNC_FW_MIN_BATTERY  20       // % заряда, ниже которого прошивку не принимают без зарядки
+#define SYNC_FW_MIN_BATTERY  15       // % заряда, ниже которого прошивку не принимают без зарядки
 #define SYNC_T_LOG_GET       0x60     // выгрузить журнал памяти (memlog.h): пусто. Ответ: кадры LOG (0x92) по <= 800 байт, затем OK. Полный доступ (код или токен)
 #define SYNC_LOG_CHUNK       800
 #define SYNC_T_MESSAGE       0x20     // уведомление: id u32, ts u32, app_len u8, title_len u8, text_len u16, затем app, title, text (utf8)
