@@ -36,6 +36,11 @@ CONFIG_ESP_WIFI_AMPDU_TX_ENABLED=n
 # после запуска Wi-Fi внутренней памяти почти не остаётся (assert "Not enough memory for LVGL buffer (buf2)").
 CONFIG_BSP_LCD_RGB_BOUNCE_BUFFER_HEIGHT=20
 
+# «Диспетчер» (taskman_app.c): список задач FreeRTOS, остаток стека и загрузка ЦП по задачам (taskinfo_esp.c).
+# Счётчик времени работы берёт esp_timer при каждом переключении задач: накладные расходы малы, но не нулевые.
+CONFIG_FREERTOS_USE_TRACE_FACILITY=y
+CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y
+
 # Стеки некоторых задач (ntp, time_http) - в PSRAM через xTaskCreateWithCaps
 CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM=y
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=6144

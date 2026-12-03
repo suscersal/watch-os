@@ -6,6 +6,7 @@
 #include "buttons_test_app.h"
 #include "cube_app.h"
 #include "gyro_app.h"
+#include "taskman_app.h"
 #include "battery_app.h"
 #include "music_app.h"
 #include "recorder_app.h"
@@ -186,6 +187,7 @@ static void register_system_apps(void)
     reg_app("sys_about",    "О часах",     "list",    0x8E8E93, GRP_SYSTEM, about_open);
     reg_app("sys_update",   "Обновление",  "refresh", 0x22C55E, GRP_SYSTEM, update_open);
     reg_app("sys_install",  "Установка",    "download", 0x0EA5E9, GRP_SYSTEM, installer_open);
+    reg_app("sys_taskman",  "Диспетчер",   "list",    0x34D399, GRP_SYSTEM, taskman_open);   // потоки, ЦП, память, службы (taskman_app.c)
 #ifdef WATCH_DIAG_APPS
     reg_app("sys_buttons",  "Кнопки",      "ok",      0x8B5CF6, GRP_SYSTEM, buttons_test_open);
     reg_app("sys_gyro",     "Гироскоп",    "refresh", 0x06B6D4, GRP_SYSTEM, gyro_test_open);

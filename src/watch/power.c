@@ -3,6 +3,7 @@
 #include "clock.h"
 #include "fs.h"
 #include "plat.h"
+#include "services.h"
 #include "sys_ui.h"
 #include "watch_fonts.h"
 #include <stdio.h>
@@ -84,6 +85,7 @@ static void set_state(state_t s)
     state_t prev = g_state;
     g_state = s;
     if (g_freeze) { lv_timer_delete(g_freeze); g_freeze = NULL; }
+    if (dark(prev) != dark(s)) services_screen_off(dark(s));       // фоновые службы: стоп при выключенном экране, старт при включении
     if (dark(prev)) lv_display_enable_invalidation(NULL, true);   // до показа экрана, чтобы он отрисовался
     if (dark(s)) {
         g_freeze = lv_timer_create(freeze_cb, 400, NULL);

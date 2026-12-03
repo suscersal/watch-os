@@ -179,6 +179,14 @@ target_include_directories(watch_memlog_test PRIVATE ${PROJECT_SOURCE_DIR} ${PRO
 file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/memlog_test_run)
 add_custom_target(memlog_test COMMAND $<TARGET_FILE:watch_memlog_test> DEPENDS watch_memlog_test WORKING_DIRECTORY ${CMAKE_BINARY_DIR}/memlog_test_run VERBATIM)
 
+# Реестр служб и системный API датчиков (services.c, sensors.c; IMU подменён заглушкой):
+#   cmake --build build --target services_test
+add_executable(watch_services_test EXCLUDE_FROM_ALL tests/services_test.c src/watch/services.c src/watch/sensors.c)
+target_compile_options(watch_services_test PRIVATE -g -Wall -Wextra -fsanitize=address,undefined)
+target_link_options(watch_services_test PRIVATE -fsanitize=address,undefined)
+target_include_directories(watch_services_test PRIVATE ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/src/watch)
+add_custom_target(services_test COMMAND watch_services_test DEPENDS watch_services_test VERBATIM)
+
 # Режим экономии памяти (memguard.c, без платформы):
 #   cmake --build build --target memguard_test
 add_executable(watch_memguard_test EXCLUDE_FROM_ALL tests/memguard_test.c src/watch/memguard.c)

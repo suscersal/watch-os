@@ -1,5 +1,6 @@
 #include "plat.h"
 #include <stdio.h>
+#include <math.h>
 #include <stdlib.h>
 #include <time.h>
 
@@ -115,4 +116,43 @@ void plat_heap_stats(plat_heap_t *o)
     memset(o, 0, sizeof *o);
     struct timespec ts;
     if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0) o->uptime_s = (uint32_t)ts.tv_sec;
+    // WATCH_SIM_HEAP=1: условная память «как на часах» (для проверки интерфейса «Диспетчера»; журнал памяти тогда тоже пишется)
+    const char *e = getenv("WATCH_SIM_HEAP");
+    if (e && *e && *e != '0') {
+        double t = (double)o->uptime_s;
+        o->int_free = (size_t)(44000 + 9000 * sin(t * 0.21));
+        o->int_largest = o->int_free / 3 + (size_t)(2000 * sin(t * 0.5));
+        o->int_min = 21000;
+        o->psram_free = 4700u * 1024u;
+    }
+}
+
+int plat_tasks(plat_task_t *o, int max, int *cpu_total)
+{
+    static const struct { const char *n; char st; uint8_t prio; int8_t core; uint32_t stk; double base, amp, f; } T[] = {
+        { "lvgl",     'R', 5, 1, 2300, 9, 6, 0.9 },  { "wifi",   'B', 23, 0, 1900, 3, 2, 0.4 },
+        { "sync_rx",  'B', 5, -1, 3100, 1, 1, 0.3 }, { "imu",    'B', 3, -1, 1400, 1, 0.5, 1.7 },
+        { "sd_watch", 'B', 2, -1, 3600, 0, 0, 0 },   { "ntp",    'B', 2, -1, 2200, 0, 0, 0 },
+        { "IDLE0",    'r', 0, 0, 540, 0, 0, 0 },     { "IDLE1",  'R', 0, 1, 560, 0, 0, 0 },
+    };
+    enum { N = (int)(sizeof T / sizeof T[0]) };
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    double t = (double)ts.tv_sec + ts.tv_nsec / 1e9, busy = 0;
+    double pct[N];
+    for (int i = 0; i < N - 2; i++) { pct[i] = T[i].base + T[i].amp * sin(t * T[i].f); if (pct[i] < 0) pct[i] = 0; busy += pct[i]; }
+    pct[N - 2] = (100.0 - busy) / 2;                      // простой делится поровну между ядрами
+    pct[N - 1] = (100.0 - busy) / 2;
+    int n = N < max ? N : max;
+    for (int i = 0; i < n; i++) {
+        memset(&o[i], 0, sizeof o[i]);
+        snprintf(o[i].name, sizeof o[i].name, "%s", T[i].n);
+        o[i].state = T[i].st;
+        o[i].prio = T[i].prio;
+        o[i].core = T[i].core;
+        o[i].stack_min_free = T[i].stk;
+        o[i].cpu_pct = (int8_t)(pct[i] + 0.5);
+    }
+    if (cpu_total) *cpu_total = (int)(busy + 0.5);
+    return n;
 }

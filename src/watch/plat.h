@@ -72,3 +72,18 @@ typedef struct {
     uint32_t uptime_s;       // секунд с запуска
 } plat_heap_t;
 void plat_heap_stats(plat_heap_t *out);
+
+// Потоки (задачи FreeRTOS) для «Диспетчера» (taskman_app.c). Вызывать примерно раз в секунду: загрузка ЦП считается как
+// разность между двумя вызовами, поэтому первый вызов отдаёт cpu_pct = -1.
+// ESP32: нужны CONFIG_FREERTOS_USE_TRACE_FACILITY и CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS (esp32/sdkconfig.defaults);
+// без них вернётся 0 потоков. ПК: набор условных потоков для проверки интерфейса.
+typedef struct {
+    char     name[16];
+    char     state;            // 'R' выполняется, 'r' готова, 'B' ждёт события, 'S' приостановлена, 'D' удаляется
+    uint8_t  prio;
+    int8_t   core;             // ядро, -1 - любое или неизвестно
+    uint32_t stack_min_free;   // байт: наименьший остаток стека за всё время работы потока
+    int8_t   cpu_pct;          // доля всего процессорного времени (по всем ядрам), %; -1 - не измеряется
+} plat_task_t;
+// Возвращает число записей в out (не больше max). *cpu_total_pct: занятость ЦП в % по всем ядрам или -1, если неизвестна.
+int plat_tasks(plat_task_t *out, int max, int *cpu_total_pct);

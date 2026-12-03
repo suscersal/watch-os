@@ -3,7 +3,7 @@
 // Для экономии энергии: гироскоп включён только пока приложение открыто, опрос 10 раз в секунду, а пока часы двигают,
 // экран не гаснет по бездействию. Выход - свайп вправо.
 #include "gyro_app.h"
-#include "imu.h"
+#include "sensors.h"
 #include "sys_ui.h"
 #include "watch_fonts.h"
 #include "ws_style.h"
@@ -25,7 +25,7 @@ static lv_obj_t *g_launcher, *scr, *verdict, *info;
 static row_t rows[6];
 static lv_timer_t *tick;
 static int still_n;
-static bool gyro_on;
+static sensor_sub_t g_sub;
 
 static void make_row(lv_obj_t *body, int i, const char *name, int range)
 {
@@ -73,7 +73,7 @@ static void tick_cb(lv_timer_t *t)
     LV_UNUSED(t);
     if (!scr) return;
     imu_sample_t s;
-    if (!imu_read(&s)) {
+    if (!sensors_read(g_sub, &s)) {
         lv_label_set_text(verdict, "Датчик не отвечает");
         lv_obj_set_style_text_color(verdict, lv_color_hex(WS_RED), 0);
         return;
@@ -108,7 +108,8 @@ static void deleted_cb(lv_event_t *e)
 {
     LV_UNUSED(e);
     if (tick) { lv_timer_delete(tick); tick = NULL; }
-    if (gyro_on) { imu_gyro_enable(false); gyro_on = false; }      // гироскоп выключаем сразу: он потребляет
+    sensors_unsubscribe(g_sub);                                    // гироскоп выключаем сразу: он потребляет
+    g_sub = 0;
     scr = NULL;
     memset(rows, 0, sizeof rows);
 }
@@ -140,12 +141,11 @@ void gyro_test_open(lv_obj_t *launcher)
     lv_obj_set_width(info, lv_pct(100));
     lv_obj_set_style_text_font(info, WATCH_FONT_SMALL, 0);
     lv_obj_set_style_text_color(info, lv_color_hex(WS_TEXT2), 0);
-    lv_label_set_text(info, imu_is_simulated() ? "Эмуляция: платы нет, значения синтетические. Выход: свайп вправо."
+    lv_label_set_text(info, sensors_simulated() ? "Эмуляция: платы нет, значения синтетические. Выход: свайп вправо."
                                                : "Гироскоп включён только пока открыт этот экран. Выход: свайп вправо.");
 
     still_n = 0;
-    imu_gyro_enable(true);
-    gyro_on = true;
+    g_sub = sensors_subscribe("gyro", SENSOR_ACC | SENSOR_GYRO);
     tick = lv_timer_create(tick_cb, POLL_MS, NULL);
     lv_screen_load_anim(scr, LV_SCREEN_LOAD_ANIM_MOVE_LEFT, 200, 0, false);
 }

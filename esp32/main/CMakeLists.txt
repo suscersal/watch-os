@@ -6,7 +6,7 @@ list(FILTER WATCH_CORE EXCLUDE REGEX "plat_posix\\.c$|net_curl\\.c$|wifi_ctl_pos
 
 idf_component_register(
     SRCS
-        main.c wifi.c net_esp.c plat_esp.c audio_esp.c buttons_esp.c perf_esp.c imu_esp.c haptic_esp.c pm_esp.c ota_esp.c memlog_esp.c memguard_esp.c ntp_esp.c time_http.c
+        main.c wifi.c net_esp.c plat_esp.c audio_esp.c buttons_esp.c perf_esp.c imu_esp.c haptic_esp.c pm_esp.c ota_esp.c memlog_esp.c memguard_esp.c ntp_esp.c time_http.c taskinfo_esp.c
         ${WATCH_ROOT}/src/launcher.c
         ${WATCH_CORE}
     INCLUDE_DIRS . ${WATCH_ROOT}/src

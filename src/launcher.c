@@ -5,6 +5,7 @@
 #include "watch/app_manager.h"
 #include "watch/app_runtime.h"
 #include "watch/buttons.h"
+#include "watch/sensors.h"
 #include "watch/settings.h"
 #include "watch/statusbar.h"
 #include "watch/storage.h"
@@ -168,6 +169,7 @@ void watch_launcher_create(void)
     storage_init(WATCH_ROOT "data");         // хранилище приложений; папка data/ приложениям недоступна
     printf("LTRACE 5 ok: storage_init\n");
     power_init(WATCH_ROOT "data");
+    sensors_init();                          // службы ядра видны в «Диспетчере» с самого начала
     update_note_init(WATCH_ROOT "data");     // сообщение «Обновлено до …» после перезагрузки с новой прошивкой
     memlog_init(WATCH_ROOT "data");          // журнал нехватки памяти: data/memlog.txt (выгрузка с телефона)
     memlog_ui_init();                        // окно «Не хватает памяти» и запись просадок

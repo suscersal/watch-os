@@ -1,5 +1,5 @@
 #include "tilt.h"
-#include "imu.h"
+#include "sensors.h"
 #include "storage.h"
 #include <math.h>
 #include <stdio.h>
@@ -65,8 +65,27 @@ void tilt_set_cfg(int cfg)
     g_have = false;
 }
 
-void tilt_start(void) { cal_load(); g_have = false; imu_acc_enable(true); }
-void tilt_stop(void)  { tilt_calib_cancel(); imu_acc_enable(false); }
+// Пользователей несколько (циферблат с параллаксом и «Куб»): подписка на акселерометр одна на всех, считаем их.
+// Раньше stop циферблата мог выключить датчик под открытым «Кубом».
+static sensor_sub_t g_sub;
+static int          g_users;
+
+void tilt_start(void)
+{
+    if (g_users++ > 0) return;
+    cal_load();
+    g_have = false;
+    g_sub = sensors_subscribe("tilt", SENSOR_ACC);
+}
+
+void tilt_stop(void)
+{
+    if (g_users <= 0) return;
+    if (--g_users > 0) return;
+    tilt_calib_cancel();
+    sensors_unsubscribe(g_sub);
+    g_sub = 0;
+}
 
 static void acc_reset(void)
 {
@@ -174,7 +193,7 @@ static void cal_feed(float ax, float ay, float az)
 bool tilt_update(tilt_t *out)
 {
     imu_sample_t s;
-    if (!imu_read(&s)) return false;
+    if (!sensors_read(g_sub, &s)) return false;
     if (tilt_calib_busy()) cal_feed(s.ax, s.ay, s.az);
 
     float x, y, z;
