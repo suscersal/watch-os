@@ -5,6 +5,7 @@
 #include "settings.h"
 #include "sync_proto.h"
 #include "sync_rx.h"
+#include "wifi_lease.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <netinet/in.h>
@@ -25,6 +26,14 @@ static lv_timer_t *g_timer;
 static uint32_t    g_cli_last;                    // тик последней активности клиента
 static bool        g_want_sync, g_want_notify, g_want_paired;   // зачем поднят сервер: экран Sync, уведомления с телефона и/или есть сопряжённые телефоны (автоподключение по токену)
 
+// Зачем нужно радио: экран Sync, фоновый приём (уведомления, токены) и активное соединение с телефоном.
+static void lease_update(void)
+{
+    wifi_lease_hold(WIFI_HOLD_SYNC, g_want_sync);
+    wifi_lease_hold(WIFI_HOLD_PHONE, g_want_notify || g_want_paired);
+    wifi_lease_hold(WIFI_HOLD_SESSION, g_cli >= 0);
+}
+
 static void set_nonblock(int fd) { fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK); }
 
 static char        g_drop[64];                    // причина последнего разрыва (показывается на экране Sync)
@@ -33,6 +42,7 @@ static void drop_client(void)
 {
     if (g_cli >= 0) { close(g_cli); g_cli = -1; }
     sync_rx_close();
+    lease_update();
 }
 
 static void drop_with(const char *why)
@@ -71,6 +81,7 @@ static void poll_cb(lv_timer_t *t)
         g_drop[0] = '\0';
         sync_io_t io = { io_send, NULL };
         sync_rx_open(g_code, &io);
+        lease_update();
         return;
     }
 
@@ -133,6 +144,7 @@ bool sync_net_start(uint16_t port)
     for (int i = 0; i < SYNC_CODE_LEN; i++) g_code[i] = (char)('0' + rnd[i] % 10);
     g_code[SYNC_CODE_LEN] = '\0';
     g_want_sync = true;
+    lease_update();
     return true;
 }
 
@@ -144,6 +156,7 @@ void sync_net_stop(void)
     drop_client();                           // сессия с этим кодом закрывается; уведомления и токены переподключатся сами
     g_want_paired = paired_count() > 0;      // телефон мог получить токен, пока был открыт экран Sync
     if (!g_want_notify && !g_want_paired) server_close();
+    lease_update();
 }
 
 bool sync_net_notify_apply(void)
@@ -151,9 +164,11 @@ bool sync_net_notify_apply(void)
     g_want_paired = paired_count() > 0;
     g_want_notify = settings_notify_on() && settings_notify_code()[0];
     sync_rx_set_notify_code(g_want_notify ? settings_notify_code() : NULL);
-    if (g_want_notify || g_want_paired) return server_open(0);
-    if (!g_want_sync) server_close();
-    return true;
+    bool ok = true;
+    if (g_want_notify || g_want_paired) ok = server_open(0);
+    else if (!g_want_sync) server_close();
+    lease_update();
+    return ok;
 }
 
 bool        sync_net_running(void) { return g_srv >= 0; }

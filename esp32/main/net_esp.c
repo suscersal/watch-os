@@ -10,11 +10,13 @@
 #include "esp_http_client.h"
 #include "esp_netif.h"
 #include "wifi.h"
+#include "watch/wifi_lease.h"
 
 typedef struct { char *buf; size_t len, max; bool over, nomem; bool all; } sink_t;   // all: копировать тело при любом статусе
 
 static esp_err_t on_http_event(esp_http_client_event_t *evt)
 {
+    wifi_lease_poke();   // идёт обмен: радио не гасим
     sink_t *s = evt->user_data;
     // Тело копируем только у успешного ответа: страницы редиректов и ошибок нам не нужны.
     bool ok_status = s->all || esp_http_client_get_status_code(evt->client) == 200;
@@ -49,7 +51,8 @@ char *net_get(const char *url, size_t max_size, char *err, size_t errn)
         snprintf(err, errn, "Link must start with http:// or https://");
         return NULL;
     }
-    if (!wifi_is_connected() && !wifi_wait_connected(4000)) {
+    wifi_lease_touch();
+    if (!wifi_is_connected() && !wifi_wait_connected(WIFI_WAIT_MS)) {
         snprintf(err, errn, "No Wi-Fi connection");
         return NULL;
     }
@@ -89,7 +92,8 @@ char *net_post_json(const char *url, const char *json, size_t max_size, int time
         snprintf(err, errn, "Link must start with http://");
         return NULL;
     }
-    if (!wifi_is_connected() && !wifi_wait_connected(4000)) {
+    wifi_lease_touch();
+    if (!wifi_is_connected() && !wifi_wait_connected(WIFI_WAIT_MS)) {
         snprintf(err, errn, "No Wi-Fi connection");
         return NULL;
     }
@@ -126,6 +130,7 @@ typedef struct { net_http_t *r; size_t max; size_t cookies_len; bool nomem; } ht
 
 static esp_err_t on_portal_event(esp_http_client_event_t *evt)
 {
+    wifi_lease_poke();   // идёт обмен: радио не гасим
     http_sink_t *s = evt->user_data;
     net_http_t *r = s->r;
     switch (evt->event_id) {
@@ -178,7 +183,8 @@ bool net_http(const char *method, const char *url, const char *headers, const ch
         snprintf(err, errn, "Link must start with http:// or https://");
         return false;
     }
-    if (!wifi_is_connected() && !wifi_wait_connected(4000)) {
+    wifi_lease_touch();
+    if (!wifi_is_connected() && !wifi_wait_connected(WIFI_WAIT_MS)) {
         snprintf(err, errn, "No Wi-Fi connection");
         return false;
     }
@@ -244,6 +250,7 @@ typedef struct { net_chunk_cb cb; void *ud; size_t got, expect; bool cb_fail, ov
 
 static esp_err_t on_dl_event(esp_http_client_event_t *evt)
 {
+    wifi_lease_poke();   // идёт обмен: радио не гасим
     dl_t *d = evt->user_data;
     if (evt->event_id != HTTP_EVENT_ON_DATA || evt->data_len <= 0 || d->cb_fail || d->over) return ESP_OK;
     if (esp_http_client_get_status_code(evt->client) != 200) return ESP_OK;       // тела редиректов и ошибок не нужны
@@ -257,7 +264,8 @@ static esp_err_t on_dl_event(esp_http_client_event_t *evt)
 bool net_download(const char *url, size_t expect, net_chunk_cb cb, void *ud, char *err, size_t errn)
 {
     if (strncmp(url, "https://", 8) != 0) { snprintf(err, errn, "Link must start with https://"); return false; }
-    if (!wifi_is_connected() && !wifi_wait_connected(4000)) { snprintf(err, errn, "No Wi-Fi connection"); return false; }
+    wifi_lease_touch();
+    if (!wifi_is_connected() && !wifi_wait_connected(WIFI_WAIT_MS)) { snprintf(err, errn, "No Wi-Fi connection"); return false; }
 
     dl_t d = { cb, ud, 0, expect, false, false };
     esp_http_client_config_t cfg = {

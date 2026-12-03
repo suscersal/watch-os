@@ -11,11 +11,15 @@
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_timer.h"
+#include "esp_sntp.h"
 #include "esp_wifi.h"
+#include "esp_wifi_default.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
+#include "freertos/semphr.h"
 #include "watch/settings.h"
 #include "watch/wifi_ctl.h"
+#include "watch/wifi_lease.h"
 
 static const char *TAG = "wifi";
 
@@ -24,7 +28,12 @@ static const char *TAG = "wifi";
 
 static EventGroupHandle_t s_ev;
 static esp_timer_handle_t s_retry_timer;
-static bool               s_started;
+static bool               s_started;       // радио сейчас поднято (esp_wifi_start выполнен)
+static bool               s_inited;        // одноразовая часть (события, таймеры, netif-стек) готова
+static esp_netif_t       *s_netif;
+static SemaphoreHandle_t  s_mx;            // поднятие и остановка радио не пересекаются
+static esp_timer_handle_t s_idle_timer;
+static volatile uint32_t  s_holds;         // биты wifi_hold_t
 static int                s_retry;
 
 // Состояние запроса пользователя. Пишется из задачи событий Wi-Fi, читается из задачи LVGL: поля простые, гонка безвредна.
@@ -153,38 +162,151 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     }
 }
 
-bool wifi_start(void)
+// ---------- Wi-Fi по требованию (watch/wifi_lease.h) ----------
+// Поднятое радио держит во внутренней RAM буферы приёма, задачи и стек lwIP (десятки КБ). esp_wifi_stop() их не отдаёт,
+// отдаёт только esp_wifi_deinit(), поэтому в простое радио гасится полностью и при следующем запросе поднимается заново
+// (подключение к сохранённой сети идёт само, событием STA_START).
+#ifndef CONFIG_WATCH_WIFI_IDLE_S
+#define CONFIG_WATCH_WIFI_IDLE_S 90
+#endif
+#ifdef CONFIG_WATCH_WIFI_ON_DEMAND
+#define LEASE_ON 1
+#else
+#define LEASE_ON 0
+#endif
+
+static uint32_t effective_holds(void)
 {
-    s_ev = xEventGroupCreate();
-    if (!s_ev) return false;
+    uint32_t h = s_holds;
+#ifndef CONFIG_WATCH_WIFI_KEEP_FOR_PHONE
+    h &= ~(1u << WIFI_HOLD_PHONE);
+#endif
+    return h;
+}
 
-    const esp_timer_create_args_t targs = { .callback = retry_cb, .name = "wifi_retry" };
-    if (esp_timer_create(&targs, &s_retry_timer) != ESP_OK) return false;
-
-    if (esp_netif_init() != ESP_OK) return false;
-    esp_err_t e = esp_event_loop_create_default();
-    if (e != ESP_OK && e != ESP_ERR_INVALID_STATE) return false;   // цикл событий мог быть создан раньше
-    esp_netif_create_default_wifi_sta();
-
+// Вызывать под s_mx.
+static bool radio_up(void)
+{
+    if (s_started) return true;
+    s_netif = esp_netif_create_default_wifi_sta();
+    if (!s_netif) return false;
     wifi_init_config_t icfg = WIFI_INIT_CONFIG_DEFAULT();
-    if (esp_wifi_init(&icfg) != ESP_OK) return false;
+    if (esp_wifi_init(&icfg) != ESP_OK) {
+        ESP_LOGW(TAG, "radio up: esp_wifi_init failed, internal free %u, largest %u",
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+        esp_netif_destroy_default_wifi(s_netif);
+        s_netif = NULL;
+        return false;
+    }
     // Страна RU: каналы 1-13 активные. По умолчанию (мир "01") 12-13 только пассивные, и на роутере
     // с каналом 13 аутентификация не проходит (STA_DISCONNECTED reason=2, AUTH_EXPIRE).
     esp_wifi_set_country_code("RU", true);
     esp_wifi_set_storage(WIFI_STORAGE_RAM);            // не писать настройки Wi-Fi во флеш (сеть хранит settings.json)
-
-    if (esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_event, NULL) != ESP_OK) return false;
-    if (esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_event, NULL) != ESP_OK) return false;
-
-    if (esp_wifi_set_mode(WIFI_MODE_STA) != ESP_OK) return false;
+    bool ok = esp_wifi_set_mode(WIFI_MODE_STA) == ESP_OK;
 #ifdef CONFIG_WATCH_POWER_SAVE
     esp_wifi_set_ps(WIFI_PS_MAX_MODEM);                // радио спит между маяками (listen_interval)
 #else
     esp_wifi_set_ps(WIFI_PS_MIN_MODEM);                // экономия энергии между передачами
 #endif
-    if (esp_wifi_start() != ESP_OK) return false;      // радио включено всегда: без него не работает поиск сетей на экране Settings
+    ok = ok && esp_wifi_start() == ESP_OK;
+    if (!ok) {
+        esp_wifi_deinit();
+        esp_netif_destroy_default_wifi(s_netif);
+        s_netif = NULL;
+        return false;
+    }
+    s_retry = 0;
     s_started = true;
+    ESP_LOGI(TAG, "radio up, internal free %u", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
     return true;
+}
+
+// Вызывать под s_mx.
+static void radio_down(void)
+{
+    if (!s_started) return;
+    // Сначала сбрасываем намерения: событие DISCONNECTED от остановки не должно запускать повторное подключение.
+    s_user_req = false;
+    s_want_conn = false;
+    s_scanning = false;
+    s_state = WIFI_ST_IDLE;
+    if (esp_sntp_enabled()) esp_sntp_stop();           // сокет SNTP не должен пережить интерфейс
+    esp_timer_stop(s_retry_timer);
+    esp_wifi_stop();
+    esp_wifi_deinit();
+    if (s_netif) { esp_netif_destroy_default_wifi(s_netif); s_netif = NULL; }
+    xEventGroupClearBits(s_ev, BIT_GOT_IP);
+    s_started = false;
+    ESP_LOGI(TAG, "radio down, internal free %u, largest %u", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+}
+
+static void arm_idle(void)
+{
+    if (!LEASE_ON || !s_idle_timer) return;
+    esp_timer_stop(s_idle_timer);                      // ошибку (таймер не запущен) игнорируем
+    esp_timer_start_once(s_idle_timer, (uint64_t)CONFIG_WATCH_WIFI_IDLE_S * 1000000ULL);
+}
+
+static void idle_cb(void *arg)
+{
+    (void)arg;
+    if (effective_holds() || !xSemaphoreTake(s_mx, 0)) { arm_idle(); return; }
+    if (!effective_holds()) radio_down();
+    xSemaphoreGive(s_mx);
+}
+
+void wifi_lease_touch(void)
+{
+    if (!LEASE_ON || !s_inited) return;
+    xSemaphoreTake(s_mx, portMAX_DELAY);
+    bool ok = radio_up();
+    xSemaphoreGive(s_mx);
+    if (ok) arm_idle();
+}
+
+void wifi_lease_poke(void)
+{
+    if (LEASE_ON && s_started) arm_idle();
+}
+
+bool wifi_lease_wait_ip(int timeout_ms) { return wifi_is_connected() || wifi_wait_connected(timeout_ms); }
+
+void wifi_lease_hold(wifi_hold_t who, bool on)
+{
+    if (who >= WIFI_HOLD_COUNT) return;
+    if (on) __atomic_or_fetch(&s_holds, 1u << who, __ATOMIC_SEQ_CST);
+    else    __atomic_and_fetch(&s_holds, ~(1u << who), __ATOMIC_SEQ_CST);
+    if (on && (effective_holds() & (1u << who))) wifi_lease_touch();   // учитываемая причина: радио нужно сейчас
+    else arm_idle();                                   // после отпускания радио живёт ещё окно простоя
+}
+
+bool wifi_start(void)
+{
+    if (s_inited) return true;
+    s_ev = xEventGroupCreate();
+    s_mx = xSemaphoreCreateMutex();
+    if (!s_ev || !s_mx) return false;
+
+    const esp_timer_create_args_t targs = { .callback = retry_cb, .name = "wifi_retry" };
+    if (esp_timer_create(&targs, &s_retry_timer) != ESP_OK) return false;
+    const esp_timer_create_args_t iargs = { .callback = idle_cb, .name = "wifi_idle" };
+    if (esp_timer_create(&iargs, &s_idle_timer) != ESP_OK) return false;
+
+    if (esp_netif_init() != ESP_OK) return false;
+    esp_err_t e = esp_event_loop_create_default();
+    if (e != ESP_OK && e != ESP_ERR_INVALID_STATE) return false;   // цикл событий мог быть создан раньше
+
+    if (esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_event, NULL) != ESP_OK) return false;
+    if (esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_event, NULL) != ESP_OK) return false;
+    s_inited = true;
+
+    // Первое включение при старте: время (SNTP/HTTP) и подключение к сохранённой сети. Дальше радио гаснет через окно простоя.
+    xSemaphoreTake(s_mx, portMAX_DELAY);
+    bool ok = radio_up();
+    xSemaphoreGive(s_mx);
+    if (ok) arm_idle();
+    return ok;      // радио включено без запроса: без него не работал бы поиск сетей на экране Settings
 }
 
 bool wifi_is_connected(void)
@@ -202,6 +324,7 @@ bool wifi_wait_connected(int timeout_ms)
 // ---------- watch/wifi_ctl.h ----------
 void wifi_ctl_scan(void)
 {
+    wifi_lease_touch();
     if (!s_started || s_scanning) return;
     wifi_scan_config_t sc = { 0 };
     sc.show_hidden = false;
@@ -221,6 +344,7 @@ int wifi_ctl_results(wifi_net_t *out, int max)
 
 void wifi_ctl_connect(const char *ssid, const char *pass)
 {
+    wifi_lease_touch();
     if (!s_started || !ssid || !ssid[0] || strlen(ssid) >= sizeof s_ssid) return;
     if (!pass) pass = "";
     if (strlen(pass) >= sizeof s_pass) return;

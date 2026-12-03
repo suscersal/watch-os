@@ -10,6 +10,7 @@
 #include "sys_ui.h"
 #include "update_note.h"
 #include "watch_fonts.h"
+#include "wifi_lease.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -153,6 +154,7 @@ void sync_app_open(lv_obj_t *launcher)
         status_lbl = NULL;
     } else {
         char ip[40], line[64];
+        wifi_lease_wait_ip(8000);                          // радио могло быть выключено: ждём IP, иначе адрес и QR не покажутся
         if (!plat_local_ip(ip, sizeof ip)) snprintf(ip, sizeof ip, "нет сети");
         snprintf(line, sizeof line, "%s : %u", ip, (unsigned)sync_net_port());
         add_label(body, "Адрес", 0x9CA3AF, WATCH_FONT_SMALL);
