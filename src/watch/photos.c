@@ -131,6 +131,22 @@ uint8_t *photos_load(uint32_t id, bool thumb, size_t *len)
     return (uint8_t *)fs_read_file_n(p, thumb ? PHOTO_THUMB_MAX_BYTES : PHOTO_FULL_MAX_BYTES, len);
 }
 
+uint8_t *photos_load_at(uint32_t id, uint32_t taken, bool thumb, size_t *len)
+{
+    size_t max = thumb ? PHOTO_THUMB_MAX_BYTES : PHOTO_FULL_MAX_BYTES;
+    char p[160];
+    const char *root = plat_sd_root();          // без mkdir и без чтения папки: на каждое фото это были бы десятки лишних выделений памяти
+    if (root) {
+        char sd[96];
+        snprintf(sd, sizeof sd, "%s/photos", root);
+        path_of(sd, taken, id, thumb, p, sizeof p);
+        uint8_t *d = (uint8_t *)fs_read_file_n(p, max, len);
+        if (d) return d;
+    }
+    path_of(g_dir, taken, id, thumb, p, sizeof p);
+    return (uint8_t *)fs_read_file_n(p, max, len);
+}
+
 bool photos_delete(uint32_t id)
 {
     uint32_t taken; bool sd;

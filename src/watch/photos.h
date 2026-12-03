@@ -21,6 +21,8 @@ int    photos_list(uint32_t *ids, uint32_t *taken, int max);
 bool   photos_exists(uint32_t id);
 bool   photos_store(uint32_t id, uint32_t taken, const uint8_t *thumb, size_t thumb_n, const uint8_t *full, size_t full_n);
 uint8_t *photos_load(uint32_t id, bool thumb, size_t *len);  // malloc-буфер, освобождает вызывающий; NULL при ошибке
+// То же, но время съёмки уже известно (из photos_list): имя файла строится сразу, без перебора папок на карте и во флеше.
+uint8_t *photos_load_at(uint32_t id, uint32_t taken, bool thumb, size_t *len);
 bool   photos_delete(uint32_t id);
 
 // Проверка JPEG: заголовок JFIF, baseline (SOF0), размер не больше max_w x max_h (w и h можно передать NULL).

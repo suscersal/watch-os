@@ -33,10 +33,10 @@ void gallery_mem_shed(bool shed) { g_shed = shed; }
 
 // ---------- буферы изображений ----------
 // Раскодирование JPEG в RGB565 и сброс кэша LVGL живут в jpeg_img.c (общий код с виджетом "image").
-static imgbuf_t *imgbuf_load(uint32_t id, bool thumb)
+static imgbuf_t *imgbuf_load(int i, bool thumb)
 {
     size_t len = 0;
-    uint8_t *d = photos_load(id, thumb, &len);
+    uint8_t *d = photos_load_at(ids[i], taken[i], thumb, &len);   // время съёмки известно: папки заново не перебираем
     if (!d) return NULL;
     imgbuf_t *b = jpeg_img_decode(d, len, 4096, 4096);
     free(d);
@@ -146,7 +146,7 @@ static void full_timer_cb(lv_timer_t *t)
     full_timer = NULL;                          // таймер с одним повтором LVGL удалит сам
     if (g_shed) return;                         // мало памяти: остаётся миниатюра, полный кадр (~400 КБ) не декодируем
     if (!view_scr || idx < 0 || idx >= n_ids) return;
-    imgbuf_t *nb = imgbuf_load(ids[idx], false);
+    imgbuf_t *nb = imgbuf_load(idx, false);
     if (!nb) { sys_toast("Не удалось открыть фото"); return; }       // остаётся миниатюра
     lv_image_set_src(view_img, &nb->dsc);
     imgbuf_free(view_buf);                      // старый буфер освобождаем после переключения виджета
@@ -158,7 +158,7 @@ static void viewer_show(int i)
     idx = i;
     zoom_reset();
     if (full_timer) { lv_timer_delete(full_timer); full_timer = NULL; }
-    imgbuf_t *tb = imgbuf_load(ids[i], true);
+    imgbuf_t *tb = imgbuf_load(i, true);
     lv_image_set_src(view_img, tb ? &tb->dsc : NULL);
     imgbuf_free(view_buf);
     view_buf = tb;
@@ -269,7 +269,7 @@ static void thumbs_tick_cb(lv_timer_t *t)
     if (g_shed) return;                                                           // мало памяти: ждём, миниатюры подгрузятся после
     for (int k = 0; k < 2 && thumb_next < thumb_total; k++, thumb_next++) {
         lv_obj_t *cell = lv_obj_get_child(grid_body, thumb_next);
-        imgbuf_t *b = cell ? imgbuf_load(ids[thumb_next], true) : NULL;
+        imgbuf_t *b = cell ? imgbuf_load(thumb_next, true) : NULL;
         if (!b) continue;
         lv_obj_t *img = lv_image_create(cell);
         lv_image_set_src(img, &b->dsc);
