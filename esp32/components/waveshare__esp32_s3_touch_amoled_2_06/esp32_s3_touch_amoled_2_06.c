@@ -174,7 +174,12 @@ esp_err_t bsp_sdcard_mount(void)
         .max_files = 5,
         .allocation_unit_size = 16 * 1024};
 
-    const sdmmc_host_t host = SDMMC_HOST_DEFAULT();
+    sdmmc_host_t host = SDMMC_HOST_DEFAULT();
+#ifdef SDMMC_HOST_FLAG_ALLOC_ALIGNED_BUF
+    // Буферы чтения лежат в PSRAM (не DMA), и драйвер на каждый сектор просил 512 Б внутренней DMA-памяти (ALLOC FAIL caps=0x8).
+    // Флаг выделяет один такой буфер при монтировании карты и переиспользует его.
+    host.flags |= SDMMC_HOST_FLAG_ALLOC_ALIGNED_BUF;
+#endif
     const sdmmc_slot_config_t slot_config = {
         .clk = BSP_SD_CLK,
         .cmd = BSP_SD_CMD,
