@@ -2,6 +2,7 @@
 // (watch/wifi_ctl.h): поиск сетей, подключение с паролем, «забыть сеть».
 // Сеть хранится в settings.json на LittleFS (src/watch/settings.c), а не в NVS Wi-Fi: esp_wifi_set_storage(RAM).
 // Если там пусто, берутся CONFIG_WATCH_WIFI_SSID / PASSWORD из menuconfig (запасной путь для первой прошивки).
+#include "sdkconfig.h"
 #include "wifi.h"
 #ifdef CONFIG_WATCH_BLE_WAKE
 #include "ble_wake.h"
