@@ -328,6 +328,11 @@ static esp_err_t bsp_audio_init_channels(const i2s_std_config_t *tx_config,
 
     i2s_chan_config_t chan_cfg = I2S_CHANNEL_DEFAULT_CONFIG(CONFIG_BSP_I2S_NUM, I2S_ROLE_MASTER);
     chan_cfg.auto_clear = true;
+    // По умолчанию 6 дескрипторов x 240 кадров: при стерео 16 бит это ~5,8 КБ внутренней DMA-памяти на каждое
+    // направление (TX и RX), всё время, пока открыта аудиошина. 6 x 120 = 30 мс буфера - для 24 кГц хватает
+    // (запись читает по 20 мс) и освобождает ~5,8 КБ внутренней RAM.
+    chan_cfg.dma_desc_num = 6;
+    chan_cfg.dma_frame_num = 120;
     ESP_GOTO_ON_ERROR(i2s_new_channel(&chan_cfg, &i2s_tx_chan, &i2s_rx_chan),
                       err, TAG, "I2S channel creation failed");
     ESP_GOTO_ON_ERROR(i2s_channel_init_std_mode(i2s_tx_chan, tx_config),
