@@ -59,7 +59,7 @@ int plat_tasks(plat_task_t *out, int max, int *cpu_total)
         o->state = state_char(st[i].eCurrentState);
         o->prio = (uint8_t)st[i].uxCurrentPriority;
         o->stack_min_free = (uint32_t)st[i].usStackHighWaterMark;       // в ESP-IDF - байты
-#if configNUM_CORES > 1
+#if configNUM_CORES > 1 && configTASKLIST_INCLUDE_COREID
         o->core = st[i].xCoreID == tskNO_AFFINITY ? -1 : (int8_t)st[i].xCoreID;
 #else
         o->core = -1;
