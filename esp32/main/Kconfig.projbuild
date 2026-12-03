@@ -78,6 +78,23 @@ menu "watch-os"
             Пока нет канала BLE для «пробуждения» Wi-Fi, телефон видит часы только при включённом радио.
             Если включить, при включённых уведомлениях или сопряжённых телефонах Wi-Fi не гасится (памяти освобождается меньше).
 
+    config WATCH_BLE_WAKE
+        bool "BLE-«будильник»: телефон включает Wi-Fi часов по BLE"
+        depends on WATCH_WIFI_ON_DEMAND
+        select BT_ENABLED
+        select BT_NIMBLE_ENABLED
+        default y
+        help
+            Пока есть сопряжённые телефоны или включены уведомления, часы рекламируются по BLE (раз в ~1 с).
+            Телефон записывает в характеристику токен (или код уведомлений); если он верный, часы поднимают
+            Wi-Fi на WATCH_WIFI_WAKE_S секунд, и телефон подключается по TCP как обычно. Данные по BLE не идут.
+
+    config WATCH_WIFI_WAKE_S
+        int "Сколько держать Wi-Fi после пробуждения по BLE, с"
+        depends on WATCH_BLE_WAKE
+        default 45
+        range 15 300
+
     config WATCH_POWER_SAVE
         bool "Экономия энергии (аккумулятор 400 мА·ч)"
         default y

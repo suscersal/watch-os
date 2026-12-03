@@ -56,6 +56,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        askBlePermission()
         val prefs = getSharedPreferences("watch", Context.MODE_PRIVATE)
 
         val pad = (16 * resources.displayMetrics.density).toInt()
@@ -298,6 +299,15 @@ class MainActivity : Activity() {
     private fun askNotificationPermission() {
         if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 10)
+    }
+
+    /** Для «будильника» часов по BLE (часы держат Wi-Fi выключенным). Без разрешения всё работает, только пока Wi-Fi часов включён. */
+    private fun askBlePermission() {
+        if (BleWake.hasPermission(this)) return
+        val perms = if (android.os.Build.VERSION.SDK_INT >= 31)
+            arrayOf(android.Manifest.permission.BLUETOOTH_SCAN, android.Manifest.permission.BLUETOOTH_CONNECT)
+        else arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION)
+        requestPermissions(perms, 11)
     }
 
     private fun updateFirmware(uri: Uri) {

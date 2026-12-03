@@ -45,7 +45,8 @@ class NotifyService : NotificationListenerService() {
         val whenSec = (if (n.`when` > 0) n.`when` else System.currentTimeMillis()) / 1000
 
         worker.execute {
-            for (attempt in 0 until 2) {
+            var woke = false
+            for (attempt in 0 until 5) {
                 try {
                     WatchClient(host, port).use { w ->
                         w.connect(3000)
@@ -54,6 +55,8 @@ class NotifyService : NotificationListenerService() {
                     }
                     return@execute
                 } catch (e: Exception) {
+                    // Wi-Fi часов мог быть выключен (экономия памяти): будим по BLE один раз и пробуем ещё
+                    if (!woke) { woke = true; BleWake.wake(this@NotifyService) }
                     try { Thread.sleep(2000) } catch (_: InterruptedException) { return@execute }
                 }
             }

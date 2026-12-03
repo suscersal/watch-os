@@ -3,6 +3,9 @@
 // Сеть хранится в settings.json на LittleFS (src/watch/settings.c), а не в NVS Wi-Fi: esp_wifi_set_storage(RAM).
 // Если там пусто, берутся CONFIG_WATCH_WIFI_SSID / PASSWORD из menuconfig (запасной путь для первой прошивки).
 #include "wifi.h"
+#ifdef CONFIG_WATCH_BLE_WAKE
+#include "ble_wake.h"
+#endif
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -33,6 +36,7 @@ static bool               s_inited;        // одноразовая часть 
 static esp_netif_t       *s_netif;
 static SemaphoreHandle_t  s_mx;            // поднятие и остановка радио не пересекаются
 static esp_timer_handle_t s_idle_timer;
+static esp_timer_handle_t s_wake_up_timer, s_wake_exp_timer;   // BLE-пробуждение: поднять радио (вне задачи NimBLE) и снять удержание
 static volatile uint32_t  s_holds;         // биты wifi_hold_t
 static int                s_retry;
 
@@ -272,11 +276,33 @@ void wifi_lease_poke(void)
 
 bool wifi_lease_wait_ip(int timeout_ms) { return wifi_is_connected() || wifi_wait_connected(timeout_ms); }
 
+// Пробуждение по BLE. Радио поднимается в задаче esp_timer, а не в стеке NimBLE-хоста: esp_wifi_init требует стека побольше.
+static void wake_up_cb(void *arg) { (void)arg; wifi_lease_touch(); }
+static void wake_exp_cb(void *arg)
+{
+    (void)arg;
+    __atomic_and_fetch(&s_holds, ~(1u << WIFI_HOLD_WAKE), __ATOMIC_SEQ_CST);
+    arm_idle();                                        // телефон не пришёл или уже ушёл: обычное окно простоя
+}
+
+void wifi_lease_wake(int seconds)
+{
+    if (!LEASE_ON || !s_inited || !s_wake_up_timer) return;
+    __atomic_or_fetch(&s_holds, 1u << WIFI_HOLD_WAKE, __ATOMIC_SEQ_CST);
+    esp_timer_stop(s_wake_exp_timer);
+    esp_timer_start_once(s_wake_exp_timer, (uint64_t)seconds * 1000000ULL);
+    esp_timer_stop(s_wake_up_timer);
+    esp_timer_start_once(s_wake_up_timer, 1);
+}
+
 void wifi_lease_hold(wifi_hold_t who, bool on)
 {
     if (who >= WIFI_HOLD_COUNT) return;
     if (on) __atomic_or_fetch(&s_holds, 1u << who, __ATOMIC_SEQ_CST);
     else    __atomic_and_fetch(&s_holds, ~(1u << who), __ATOMIC_SEQ_CST);
+#ifdef CONFIG_WATCH_BLE_WAKE
+    if (who == WIFI_HOLD_PHONE) ble_wake_enable(on);    // есть кого обслуживать в фоне: рекламируемся по BLE (радио Wi-Fi при этом может спать)
+#endif
     if (on && (effective_holds() & (1u << who))) wifi_lease_touch();   // учитываемая причина: радио нужно сейчас
     else arm_idle();                                   // после отпускания радио живёт ещё окно простоя
 }
@@ -292,6 +318,9 @@ bool wifi_start(void)
     if (esp_timer_create(&targs, &s_retry_timer) != ESP_OK) return false;
     const esp_timer_create_args_t iargs = { .callback = idle_cb, .name = "wifi_idle" };
     if (esp_timer_create(&iargs, &s_idle_timer) != ESP_OK) return false;
+    const esp_timer_create_args_t w1 = { .callback = wake_up_cb, .name = "wifi_wake_up" };
+    const esp_timer_create_args_t w2 = { .callback = wake_exp_cb, .name = "wifi_wake_exp" };
+    if (esp_timer_create(&w1, &s_wake_up_timer) != ESP_OK || esp_timer_create(&w2, &s_wake_exp_timer) != ESP_OK) return false;
 
     if (esp_netif_init() != ESP_OK) return false;
     esp_err_t e = esp_event_loop_create_default();
