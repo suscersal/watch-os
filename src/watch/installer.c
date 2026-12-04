@@ -198,7 +198,7 @@ static void install_btn_cb(lv_event_t *e)
     char msg[320], plist[96] = "";
     const cJSON *p;
     cJSON_ArrayForEach(p, perms) {
-        const char *human = strcmp(p->valuestring, "net") == 0 ? "Сеть" : strcmp(p->valuestring, "mic") == 0 ? "Микрофон" : "Хранилище";
+        const char *human = strcmp(p->valuestring, "net") == 0 ? "Сеть" : strcmp(p->valuestring, "mic") == 0 ? "Микрофон" : strcmp(p->valuestring, "sd") == 0 ? "Чтение всей SD-карты" : "Хранилище";
         if (plist[0]) strncat(plist, ", ", sizeof plist - strlen(plist) - 1);
         strncat(plist, human, sizeof plist - strlen(plist) - 1);
     }

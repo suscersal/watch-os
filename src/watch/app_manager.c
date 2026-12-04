@@ -90,6 +90,7 @@ static uint32_t parse_perms(const cJSON *arr)
         else if (strcmp(it->valuestring, "storage") == 0) p |= PERM_STORAGE;
         else if (strcmp(it->valuestring, "mic") == 0)     p |= PERM_MIC;
         else if (strcmp(it->valuestring, "audio") == 0)   p |= PERM_AUDIO;
+        else if (strcmp(it->valuestring, "sd") == 0)      p |= PERM_SDRAW;
         // неизвестные разрешения игнорируются
     }
     return p;

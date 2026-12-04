@@ -1,5 +1,7 @@
 #include "syscalls.h"
 #include "ai.h"
+#include "plat.h"
+#include "power.h"
 #include "audio.h"
 #include "ui_renderer.h"
 #include "voice_ui.h"
@@ -100,6 +102,22 @@ static void sc_ai_translate(app_run_t *r, const cJSON *a)
     }
     const char *out = jstr(a, "out");
     vars_set(vars_valid_name(out) ? out : "result", res);
+}
+
+// Образ microSD для восстановления файлов (plat_sd_image): action "start" (по умолчанию) или "stop"; в out - адрес для скачивания.
+static void sc_sd_image(app_run_t *r, const cJSON *a)
+{
+    LV_UNUSED(r);
+    const char *act = jstr(a, "action");
+    bool on = !(act && strcmp(act, "stop") == 0);
+    char url[VAR_VAL], err[96] = "";
+    url[0] = '\0';
+    bool ok = plat_sd_image(on, url, sizeof url, err, sizeof err);
+    power_keep_awake(on && ok);             // пока идёт передача, экран не гасим и часы не выключаем по бездействию
+    if (!ok) { snprintf(url, sizeof url, "Ошибка: %s", err); sys_toast(err); }
+    else if (!on) snprintf(url, sizeof url, "Остановлено");
+    const char *out = jstr(a, "out");
+    vars_set(vars_valid_name(out) ? out : "result", url);
 }
 
 // Голос: окно записи -> расшифровка на телефоне (POST /stt) -> текст в переменную out (по умолчанию q) -> on_done.
@@ -267,6 +285,7 @@ static const sys_entry_t table[] = {
     {"ai.ask_table", PERM_NET,     false, sc_ai_ask_table},
     {"ai.translate", PERM_NET,     false, sc_ai_translate},
     {"ai.listen",    PERM_NET | PERM_MIC, false, sc_ai_listen},
+    {"sd.image",     PERM_SDRAW,   false, sc_sd_image},
     {"store.get",    PERM_STORAGE, false, sc_store_get},
     {"store.set",    PERM_STORAGE, false, sc_store_set},
     {"store.remove", PERM_STORAGE, false, sc_store_remove},

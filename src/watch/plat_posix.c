@@ -156,3 +156,10 @@ int plat_tasks(plat_task_t *o, int max, int *cpu_total)
     if (cpu_total) *cpu_total = (int)(busy + 0.5);
     return n;
 }
+
+bool plat_sd_image(bool on, char *url, size_t url_n, char *err, size_t err_n)
+{
+    (void)on; (void)url; (void)url_n;
+    snprintf(err, err_n, "Only on the watch");
+    return false;
+}

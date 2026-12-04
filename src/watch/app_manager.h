@@ -10,6 +10,7 @@
 #define PERM_STORAGE  (1u << 1)
 #define PERM_MIC      (1u << 2)   // ai.listen: запись с микрофона (звук уходит только на телефон для расшифровки)
 #define PERM_AUDIO    (1u << 3)   // audio.*: воспроизведение WAV-файлов из папки самого приложения
+#define PERM_SDRAW    (1u << 4)   // sd.image: чтение microSD по секторам (в обход файловой системы) и отдача по Wi-Fi
 
 typedef struct {
     char     id[32];      // имя папки

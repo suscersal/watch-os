@@ -15,7 +15,7 @@ endif()
 
 idf_component_register(
     SRCS
-        seed_apps.c ${CMAKE_CURRENT_BINARY_DIR}/seed_data.c
+        seed_apps.c ${CMAKE_CURRENT_BINARY_DIR}/seed_data.c sdimage_esp.c
         main.c wifi.c net_esp.c plat_esp.c audio_esp.c buttons_esp.c perf_esp.c imu_esp.c haptic_esp.c pm_esp.c ota_esp.c memlog_esp.c memguard_esp.c ntp_esp.c time_http.c taskinfo_esp.c ble_wake.c
         ${WATCH_ROOT}/src/launcher.c
         ${WATCH_CORE}
