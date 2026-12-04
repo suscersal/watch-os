@@ -159,6 +159,30 @@ bool photos_delete(uint32_t id)
     return ok;
 }
 
+// Удаление без перебора папок (как photos_load_at): перебор выделяет память, а при её нехватке фото "не находилось".
+// Время съёмки известно галерее. Сначала карта, потом внутренняя память; миниатюра удаляется всегда.
+bool photos_delete_at(uint32_t id, uint32_t taken)
+{
+    char p[160], pt[160];
+    bool ok = false;
+    const char *root = plat_sd_root();
+    if (root) {
+        char sd[96];
+        snprintf(sd, sizeof sd, "%s/photos", root);
+        path_of(sd, taken, id, false, p, sizeof p);
+        path_of(sd, taken, id, true, pt, sizeof pt);
+        ok = fs_remove(p);
+        fs_remove(pt);
+    }
+    if (!ok) {
+        path_of(g_dir, taken, id, false, p, sizeof p);
+        path_of(g_dir, taken, id, true, pt, sizeof pt);
+        ok = fs_remove(p);
+        fs_remove(pt);
+    }
+    return ok;
+}
+
 bool photos_check_jpeg(const uint8_t *d, size_t n, int max_w, int max_h, int *w, int *h)
 {
     // Декодер LVGL (TJpgDec) узнаёт JPEG в памяти только по заголовку JFIF: FF D8 FF E0 00 10 'J' 'F' 'I' 'F'

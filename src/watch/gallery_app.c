@@ -177,7 +177,7 @@ static void delete_confirm_cb(bool ok, void *ud)
     LV_UNUSED(ud);
     if (!ok || !view_scr || idx < 0) return;
     uint32_t id = ids[idx];
-    if (!photos_delete(id)) { sys_toast("Не удалось удалить"); return; }
+    if (!photos_delete_at(id, taken[idx])) { sys_toast("Не удалось удалить"); return; }
     sys_toast("Фото удалено");
     grid_dirty = true;
     int keep = idx;

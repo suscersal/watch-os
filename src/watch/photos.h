@@ -24,6 +24,7 @@ uint8_t *photos_load(uint32_t id, bool thumb, size_t *len);  // malloc-буфе�
 // То же, но время съёмки уже известно (из photos_list): имя файла строится сразу, без перебора папок на карте и во флеше.
 uint8_t *photos_load_at(uint32_t id, uint32_t taken, bool thumb, size_t *len);
 bool   photos_delete(uint32_t id);
+bool   photos_delete_at(uint32_t id, uint32_t taken);   // то же без перебора папок (время съёмки известно галерее)
 
 // Проверка JPEG: заголовок JFIF, baseline (SOF0), размер не больше max_w x max_h (w и h можно передать NULL).
 // Декодер LVGL (TJpgDec) прогрессивные JPEG не читает, поэтому они отклоняются.
