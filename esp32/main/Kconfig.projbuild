@@ -83,7 +83,7 @@ menu "watch-os"
         depends on WATCH_WIFI_ON_DEMAND
         select BT_ENABLED
         select BT_NIMBLE_ENABLED
-        default y
+        default n
         help
             Пока есть сопряжённые телефоны или включены уведомления, часы рекламируются по BLE (раз в ~1 с).
             Телефон записывает в характеристику токен (или код уведомлений); если он верный, часы поднимают
