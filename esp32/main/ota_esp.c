@@ -18,6 +18,8 @@
 #include "watch/ota.h"
 #include "watch/sha256.h"
 
+void plat_sd_shutdown(void);   // plat_esp.c: размонтировать microSD перед перезагрузкой
+
 static const char *TAG = "ota";
 
 #define STAGE 4096
@@ -103,7 +105,7 @@ static int hw_end(void)
     return OTA_OK;
 }
 
-static void restart_cb(void *arg) { (void)arg; esp_restart(); }
+static void restart_cb(void *arg) { (void)arg; plat_sd_shutdown(); esp_restart(); }
 
 static void hw_restart_soon(void)
 {
