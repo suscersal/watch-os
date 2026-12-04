@@ -177,6 +177,7 @@ esp_err_t bsp_sdcard_mount(void)
         .allocation_unit_size = 16 * 1024};
 
     sdmmc_host_t host = SDMMC_HOST_DEFAULT();
+    host.max_freq_khz = 10000;      // 10 МГц вместо 20: запас по длине дорожек и просадкам питания (скорости хватает для музыки и фото)
 #ifdef SDMMC_HOST_FLAG_ALLOC_ALIGNED_BUF
     // Буферы чтения лежат в PSRAM (не DMA), и драйвер на каждый сектор просил 512 Б внутренней DMA-памяти (ALLOC FAIL caps=0x8).
     // Флаг выделяет один такой буфер при монтировании карты и переиспользует его.
