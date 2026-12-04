@@ -32,3 +32,9 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
 }
+
+dependencies {
+    // Офлайн-перевод для /translate (Translate.kt): модели языков скачиваются при первом использовании
+    implementation("com.google.mlkit:translate:17.0.3")
+    implementation("com.google.mlkit:language-id:17.0.6")
+}

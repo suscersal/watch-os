@@ -1,0 +1,44 @@
+{
+  "start": "main",
+  "vars": { "lang": "английский", "q": "", "answer": "" },
+  "screens": {
+    "main": {
+      "title": "Переводчик",
+      "ui": [
+        { "type": "button", "text": "Язык: @lang", "color": "#334155", "on_click": [
+          { "do": "store.get", "key": "lang", "out": "lang", "default": "английский" },
+          { "do": "goto", "screen": "langs" }
+        ] },
+        { "type": "input", "var": "q", "placeholder": "Текст" },
+        { "type": "button", "text": "Перевести", "color": "#10B981", "on_click": [
+          { "do": "ai.translate", "q": "@q", "to": "@lang", "out": "answer" },
+          { "do": "goto", "screen": "result" }
+        ] },
+        { "type": "button", "text": "Голос", "on_click": [
+          { "do": "ai.listen", "out": "q", "on_done": [
+            { "do": "ai.translate", "q": "@q", "to": "@lang", "out": "answer" },
+            { "do": "goto", "screen": "result" }
+          ] }
+        ] }
+      ]
+    },
+    "langs": {
+      "title": "Язык",
+      "ui": [
+        { "type": "list", "var": "lang",
+          "items": ["английский", "русский", "немецкий", "французский", "испанский", "итальянский", "китайский", "японский", "корейский", "турецкий", "арабский", "португальский"],
+          "on_click": [
+            { "do": "store.set", "key": "lang", "value": "@lang" },
+            { "do": "back" }
+          ] }
+      ]
+    },
+    "result": {
+      "title": "Перевод",
+      "ui": [
+        { "type": "label", "text": "@q", "size": "small" },
+        { "type": "math", "text": "@answer" }
+      ]
+    }
+  }
+}

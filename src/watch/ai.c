@@ -80,6 +80,27 @@ bool ai_ask(const char *question, char *out, size_t outn, char *err, size_t errn
     return true;
 }
 
+bool ai_translate(const char *text, const char *to, char *out, size_t outn, char *err, size_t errn)
+{
+    if (outn) out[0] = '\0';
+    if (!text || !*text) { snprintf(err, errn, "Empty text"); return false; }
+
+    cJSON *j = cJSON_CreateObject();
+    if (!j) { snprintf(err, errn, "Out of memory"); return false; }
+    cJSON_AddStringToObject(j, "q", text);
+    cJSON_AddStringToObject(j, "to", to && *to ? to : "en");
+    char *body = cJSON_PrintUnformatted(j);
+    cJSON_Delete(j);
+    if (!body) { snprintf(err, errn, "Out of memory"); return false; }
+
+    char *ans = phone_post("/translate", body, AI_ANSWER_MAX, AI_TIMEOUT_S, err, errn);
+    cJSON_free(body);
+    if (!ans) return false;
+    copy_trim(out, outn, ans, true);
+    free(ans);
+    return true;
+}
+
 bool ai_ask_image(const char *question, const uint8_t *jpeg, size_t n, char *out, size_t outn, char *err, size_t errn)
 {
     if (outn) out[0] = '\0';

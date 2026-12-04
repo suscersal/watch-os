@@ -10,6 +10,10 @@
 // сохраняются). Блокирующий вызов, ждёт до ~60 с. При ошибке возвращает false и пишет причину в err.
 bool ai_ask(const char *question, char *out, size_t outn, char *err, size_t errn);
 
+// Перевод текста на телефоне без ИИ-провайдера: POST /translate {"q":..., "to":...}, офлайн-модель Google ML Kit в Watch AI.
+// to - название языка по-русски ("английский") или код ("en"); исходный язык телефон определяет сам. Блокирующий вызов.
+bool ai_translate(const char *text, const char *to, char *out, size_t outn, char *err, size_t errn);
+
 // Сбрасывает историю диалога в приложении Watch AI на телефоне (только из памяти).
 void ai_session_reset(void);
 

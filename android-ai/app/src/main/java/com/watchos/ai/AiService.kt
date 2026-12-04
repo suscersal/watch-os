@@ -185,6 +185,16 @@ class AiService : Service() {
                         info = "${now()} page: ${url.take(40)}"
                         try { reply(out, 200, WebFetch.page(url, j?.optInt("p", 0) ?: 0)) } catch (e: WebError) { throw ApiError(e.code, e.message ?: "Page failed") }
                     }
+                    req.first.startsWith("POST /translate") -> {
+                        val j = try { JSONObject(String(req.second, Charsets.UTF_8)) } catch (_: Exception) { null }
+                        val q = j?.optString("q").orEmpty().trim()
+                        val to = j?.optString("to").orEmpty().ifBlank { "en" }
+                        if (q.isEmpty()) { reply(out, 400, "Empty text"); return }
+                        info = "${now()} translate -> $to: ${q.take(40)}"
+                        val r = try { Translate.run(q, to) } catch (e: TranslateError) { throw ApiError(e.code, e.message ?: "Translate failed") }
+                        info = "${now()} OK translate: ${q.take(40)}"
+                        reply(out, 200, MathFormat.limitBytes(r.trim(), MAX_ANSWER_BYTES))
+                    }
                     !req.first.startsWith("POST /ask") -> reply(out, 404, "Not found")
                     else -> {
                         val j = try { JSONObject(String(req.second, Charsets.UTF_8)) } catch (_: Exception) { null }

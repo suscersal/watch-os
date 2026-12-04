@@ -85,6 +85,23 @@ static void sc_ai_ask(app_run_t *r, const cJSON *a)
     vars_set(vars_valid_name(out) ? out : "result", res);
 }
 
+// Перевод через телефон (Watch AI, офлайн-модель ML Kit, без ИИ-провайдера). q - текст, to - язык, out - переменная с результатом.
+static void sc_ai_translate(app_run_t *r, const cJSON *a)
+{
+    LV_UNUSED(r);
+    char q[VAR_VAL - 16], to[48], res[VAR_VAL], err[96];
+    arg_text(a, "q", q, sizeof q);
+    arg_text(a, "to", to, sizeof to);
+    sys_toast("Перевожу...");
+    lv_refr_now(NULL);                      // запрос блокирующий: сначала рисуем статус
+    if (!ai_translate(q, to, res, sizeof res, err, sizeof err)) {
+        snprintf(res, sizeof res, "Ошибка: %s", err);
+        sys_toast(err);
+    }
+    const char *out = jstr(a, "out");
+    vars_set(vars_valid_name(out) ? out : "result", res);
+}
+
 // Голос: окно записи -> расшифровка на телефоне (POST /stt) -> текст в переменную out (по умолчанию q) -> on_done.
 // Само ai.listen ничего не спрашивает у ИИ: если нужен ответ, добавьте в on_done вызов ai.ask.
 static struct { app_run_t *r; const cJSON *done; char out[VAR_NAME]; } pend_listen;
@@ -248,6 +265,7 @@ static const sys_entry_t table[] = {
     {"back",   0,        true,  sc_back},
     {"ai.ask",       PERM_NET,     false, sc_ai_ask},
     {"ai.ask_table", PERM_NET,     false, sc_ai_ask_table},
+    {"ai.translate", PERM_NET,     false, sc_ai_translate},
     {"ai.listen",    PERM_NET | PERM_MIC, false, sc_ai_listen},
     {"store.get",    PERM_STORAGE, false, sc_store_get},
     {"store.set",    PERM_STORAGE, false, sc_store_set},
