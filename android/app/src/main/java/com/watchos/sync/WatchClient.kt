@@ -44,6 +44,10 @@ object Proto {
     const val RESOURCE_MAX_BYTES = 4L * 1024 * 1024
     const val FW_MAX_BYTES = 4L * 1024 * 1024       // размер OTA-слота на часах
     const val FW_MIN_BYTES = 64L * 1024
+    const val T_NOTE_BEGIN = 0x70
+    const val T_NOTE_DATA = 0x71
+    const val T_NOTE_END = 0x72
+    const val NOTE_MAX_BYTES = 64 * 1024
     const val T_LOG_GET = 0x60                      // выгрузить журнал нехватки памяти (ответ: кадры R_LOG, затем R_OK)
     const val T_MESSAGE = 0x20
     const val T_BYE = 0x7F
@@ -221,6 +225,29 @@ class WatchClient(private val host: String, private val port: Int) : Closeable {
                 else -> throw WatchException("bad log reply")
             }
         }
+    }
+
+    /** Заметка: первая строка - заголовок, дальше текст (всё вместе до 64 КБ в utf-8). true - передана, false - такая уже есть. */
+    fun sendNote(id: Int, epochSeconds: Long, title: String, text: String, onProgress: (Int, Int) -> Unit = { _, _ -> }): Boolean {
+        val head = title.replace('\n', ' ').replace('\r', ' ').trim()
+        val data = (head + "\n" + text).toByteArray(Charsets.UTF_8)
+        if (data.size > Proto.NOTE_MAX_BYTES) throw WatchException("note too long (max ${Proto.NOTE_MAX_BYTES / 1024} KB)")
+        val crc = CRC32().apply { update(data) }.value
+        val begin = ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
+        begin.putInt(id).putInt(epochSeconds.toInt()).putInt(data.size).putInt(crc.toInt())
+        send(Proto.T_NOTE_BEGIN, begin.array())
+        val (_, ok) = reply()
+        if (ok.size >= 2 && ok[1].toInt() == 1) return false
+        var sent = 0
+        while (sent < data.size) {
+            val n = minOf(Proto.CHUNK, data.size - sent)
+            send(Proto.T_NOTE_DATA, data.copyOfRange(sent, sent + n))
+            sent += n
+            onProgress(sent, data.size)
+        }
+        send(Proto.T_NOTE_END)
+        reply()
+        return true
     }
 
     fun listPhotos(): Set<Long> {

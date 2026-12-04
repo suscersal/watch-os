@@ -53,6 +53,7 @@ class MainActivity : Activity() {
     private lateinit var keepBox: CheckBox
     private lateinit var fwBtn: Button
     private lateinit var logBtn: Button
+    private lateinit var noteBtn: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -90,6 +91,8 @@ class MainActivity : Activity() {
         audioBtn = Button(this).apply { text = tr("Choose music and send", "Выбрать музыку и отправить"); setOnClickListener { pickAudio() } }
         root.addView(pickBtn)
         root.addView(audioBtn)
+        noteBtn = Button(this).apply { text = tr("Send a note", "Отправить заметку"); setOnClickListener { composeNote() } }
+        root.addView(noteBtn)
         root.addView(timeBtn)
         fwBtn = Button(this).apply { text = tr("Update firmware (watch_os.bin)", "Обновить прошивку (watch_os.bin)"); setOnClickListener { pickFirmware() } }
         root.addView(fwBtn)
@@ -383,6 +386,59 @@ class MainActivity : Activity() {
 
     private fun say(t: String) = runOnUiThread { status.text = t }
 
+    /** Окно с заголовком и многострочным текстом (можно вставить большой текст, до 64 КБ). */
+    private fun composeNote() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(40, 20, 40, 0) }
+        val titleEdit = EditText(this).apply { hint = tr("Title", "Заголовок"); setSingleLine(true) }
+        val textEdit = EditText(this).apply {
+            hint = tr("Text (up to 64 KB)", "Текст (до 64 КБ)")
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            minLines = 6; gravity = android.view.Gravity.TOP
+        }
+        box.addView(titleEdit); box.addView(textEdit)
+        AlertDialog.Builder(this)
+            .setTitle(tr("New note", "Новая заметка"))
+            .setView(box)
+            .setPositiveButton(tr("Send", "Отправить")) { _, _ -> sendNote(titleEdit.text.toString(), textEdit.text.toString()) }
+            .setNegativeButton(tr("Cancel", "Отмена"), null)
+            .show()
+    }
+
+    private fun sendNote(title: String, text: String) {
+        if (text.isBlank()) { say(tr("The note is empty.", "Заметка пустая.")); return }
+        var host = hostEdit.text.toString().trim()
+        var port = portEdit.text.toString().trim().toIntOrNull() ?: 8765
+        if (host.contains(":")) { port = host.substringAfter(":").toIntOrNull() ?: port; host = host.substringBefore(":") }
+        val code = codeEdit.text.toString().trim()
+        val saved = if (code.isEmpty()) savedToken() else null
+        if (host.isEmpty() || (saved == null && code.length != 6)) { say(tr("Enter the watch address and the 6-digit code (first time only).", "Введите адрес часов и 6-значный код (только в первый раз).")); return }
+        val name = title.trim().ifEmpty { text.trim().lineSequence().first().take(40) }
+        val now = System.currentTimeMillis()
+        val id = java.util.zip.CRC32().apply { update((name + "\n" + text + now).toByteArray(Charsets.UTF_8)) }.value.toInt()   // новая отправка = новая заметка
+        busy(true)
+        worker.execute {
+            var step = "connect"
+            try {
+                WatchClient(host, port).use { w ->
+                    say(tr("Connecting to $host:$port ...", "Подключаюсь к $host:$port ..."))
+                    w.connect()
+                    step = "hello"
+                    val model = android.os.Build.MODEL ?: "phone"
+                    if (saved != null) w.helloToken(saved, model) else w.hello(code, model)
+                    step = "note"
+                    w.sendNote(id, now / 1000, name, text) { done, total -> setProgress(done * 100 / total, tr("Sending", "Отправка")) }
+                    say(tr("Note sent. Open Notes on the watch.", "Заметка отправлена. Откройте «Заметки» на часах."))
+                }
+            } catch (e: Exception) {
+                val hint = if (e is WatchException && e.message == Proto.errorText(1) && step == "note")
+                    tr(" (the watch firmware is too old for notes: update it first)", " (прошивка часов слишком старая для заметок: сначала обновите её)") else ""
+                say(tr("Error at $step: ${e.message ?: e.javaClass.simpleName}$hint", "Ошибка на шаге ${stepName(step)}: ${e.message ?: e.javaClass.simpleName}$hint"))
+            } finally {
+                busy(false)
+            }
+        }
+    }
+
     /** Читает журнал нехватки памяти с часов и открывает «Поделиться» (мессенджер, почта, заметки). Вход: токен, если есть, иначе код. */
     private fun exportLog() {
         var host = hostEdit.text.toString().trim()
@@ -441,6 +497,7 @@ class MainActivity : Activity() {
         audioBtn.isEnabled = !b
         fwBtn.isEnabled = !b
         logBtn.isEnabled = !b
+        noteBtn.isEnabled = !b
         usbBtn.isEnabled = !b
         progress.visibility = if (b) View.VISIBLE else View.INVISIBLE
         if (!b) { progress.progress = 0; percent.visibility = View.GONE }

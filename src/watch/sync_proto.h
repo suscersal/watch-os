@@ -48,6 +48,10 @@ static inline const char *sync_resource_name(uint8_t id)
 #define SYNC_FW_MIN_BATTERY  15       // % заряда, ниже которого прошивку не принимают без зарядки
 #define SYNC_T_LOG_GET       0x60     // выгрузить журнал памяти (memlog.h): пусто. Ответ: кадры LOG (0x92) по <= 800 байт, затем OK. Полный доступ (код или токен)
 #define SYNC_LOG_CHUNK       800
+#define SYNC_T_NOTE_BEGIN    0x70     // заметка: id u32, ts u32, size u32, crc32 u32 (от всего текста). Текст utf8: первая строка - заголовок. Ответ OK: 0 слать, 1 уже есть
+#define SYNC_T_NOTE_DATA     0x71     // сырые байты текста, куски до 16384
+#define SYNC_T_NOTE_END      0x72     // проверка размера и crc32; ответ OK
+#define SYNC_NOTE_MAX_BYTES  (64u * 1024)
 #define SYNC_T_MESSAGE       0x20     // уведомление: id u32, ts u32, app_len u8, title_len u8, text_len u16, затем app, title, text (utf8)
 #define SYNC_T_BYE           0x7F
 

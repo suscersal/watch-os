@@ -21,6 +21,7 @@
 #include "clock_app.h"
 #include "update_app.h"
 #include "gallery_app.h"
+#include "notes_app.h"
 #include "taskmgr_app.h"
 #include "files_app.h"
 #include "messages_app.h"
@@ -164,6 +165,7 @@ static void register_system_apps(void)
     reg_app("sys_messages", "Сообщения",    "mail",    0x22C55E, NULL, messages_open);
     reg_app("sys_browser",  "Браузер",     "wifi",    0x4285F4, NULL, browser_open);   // поиск и страницы текстом через телефон (browser_app.c)
     reg_app("sys_gallery",  "Галерея",     "image",   0xF97316, NULL, gallery_open);
+    reg_app("sys_notes",    "Заметки",     "edit",    0xFACC15, NULL, notes_open);
     reg_app("sys_music",    "Музыка",      "audio",   0xFF4D6D, NULL, music_open);
     reg_app("sys_clock",    "Часы",        "timer",   0xFF9F0A, NULL, clock_open);   // будильник, секундомер и таймер - вкладками
     reg_app("sys_2048",     "2048",        "play",    0xB8860B, NULL, game2048_open);   // игра без таймеров и анимаций (см. game2048_app.c)

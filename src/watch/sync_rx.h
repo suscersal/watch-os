@@ -18,6 +18,7 @@ typedef enum {
     SYNC_EV_PHOTO,           // принято и сохранено фото
     SYNC_EV_PHOTO_DELETED,
     SYNC_EV_AUDIO,           // принят и сохранён аудиофайл (data/music)
+    SYNC_EV_NOTE,            // принята и сохранена заметка (data/notes)
     SYNC_EV_MESSAGE,         // принято уведомление (уже добавлено в messages)
     SYNC_EV_FIRMWARE,        // прошивка принята и проверена: часы сейчас перезагрузятся
     SYNC_EV_PROGRESS,        // сменился процент приёма (или передача сброшена): см. sync_rx_xfer() и sync_rx_percent()

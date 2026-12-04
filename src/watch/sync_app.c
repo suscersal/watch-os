@@ -81,6 +81,7 @@ static void on_event(sync_event_t ev, void *ud)
         set_status(t, 0x22C55E);
         break;
     case SYNC_EV_AUDIO:         sys_toast("Аудио получено"); break;
+    case SYNC_EV_NOTE:          sys_toast("Заметка получена"); break;
     case SYNC_EV_PROGRESS:      show_progress(); break;
     case SYNC_EV_FIRMWARE:
         g_fw_done = true;                                 // полоса и экран остаются до перезагрузки

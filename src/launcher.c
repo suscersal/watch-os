@@ -13,6 +13,7 @@
 #include "watch/power.h"
 #include "watch/update_note.h"
 #include "watch/gallery_app.h"
+#include "watch/notes.h"
 #include "watch/memguard.h"
 #include "watch/memlog.h"
 #include "watch/memlog_ui.h"
@@ -183,6 +184,7 @@ void watch_launcher_create(void)
     alarm_init(WATCH_ROOT "data");           // будильники: data/alarms.json, фоновая проверка раз в секунду
     printf("LTRACE 8 ok: recorder_init\n");
     photos_init(WATCH_ROOT "data/photos");   // фото с телефона (Gallery)
+    notes_init(WATCH_ROOT "data/notes");     // заметки с телефона (Заметки)
     printf("LTRACE 9 ok: photos_init\n");
     app_manager_scan(WATCH_ROOT "apps");   // приложения берутся из папки apps/ (manifest.json у каждого)
     update_note_check();                   // если только что обновились: тост с версией (или об откате)
