@@ -121,6 +121,9 @@ static void dir_cb(const char *folder, void *ud)
     if (!entry || strchr(entry, '/') || strstr(entry, "..")) entry = "app.json";
     snprintf(a->entry, sizeof a->entry, "%s", entry);
 
+    const char *grp = jstr(m, "group");                    // папка на главном экране: только системные "grp_*" (см. register_system_apps)
+    if (grp && strncmp(grp, "grp_", 4) == 0 && strlen(grp) < sizeof a->group) snprintf(a->group, sizeof a->group, "%s", grp);
+
     const char *col = jstr(m, "color");
     a->color = (col && col[0] == '#' && strlen(col) == 7) ? (uint32_t)strtoul(col + 1, NULL, 16) : 0x6B7280;
     a->perms = parse_perms(cJSON_GetObjectItemCaseSensitive(m, "permissions"));
@@ -141,6 +144,7 @@ static int cmp_apps(const void *x, const void *y)
 #define GRP_TOOLS  "grp_tools"
 #define GRP_SYSTEM "grp_system"
 #define GRP_MEDIA  "grp_media"
+#define GRP_AI     "grp_ai"      // сюда по "group" в manifest.json попадают Спросить и Переводчик
 
 static void reg_app(const char *id, const char *name, const char *icon, uint32_t color, const char *group,
                     void (*open)(lv_obj_t *launcher))
@@ -169,6 +173,7 @@ static void register_system_apps(void)
     reg_app("sys_notes",    "Заметки",     "edit",    0xFACC15, NULL, notes_open);
     reg_app("sys_clock",    "Часы",        "timer",   0xFF9F0A, NULL, clock_open);   // будильник, секундомер и таймер - вкладками
 
+    reg_folder(GRP_AI, "ИИ", 0x3B82F6);
     reg_folder(GRP_MEDIA, "Медиа", 0xF97316);
     reg_app("sys_gallery",  "Галерея",     "image",   0xF97316, GRP_MEDIA, gallery_open);
     reg_app("sys_music",    "Музыка",      "audio",   0xFF4D6D, GRP_MEDIA, music_open);
