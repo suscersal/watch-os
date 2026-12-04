@@ -107,14 +107,19 @@ bool plat_battery(int *pct, bool *charging)
 
 // Аппаратное выключение: AXP2101, регистр 0x10 (COMMON_CONFIG), бит 0 - soft power off (XPowersLib: shutdown()).
 // Включается обратно коротким нажатием PWR. При подключённом USB контроллер может сразу включиться снова: так и задумано.
+void plat_sd_shutdown(void);
+void plat_sd_resume(void);
+
 void plat_power_off(void)
 {
+    plat_sd_shutdown();                 // размонтировать карту до отключения питания, иначе FAT остаётся «грязной»
     i2c_master_dev_handle_t d = plat_esp_i2c_dev(0x34, &g_pmu);
-    if (!d) return;
     uint8_t reg = 0x10, v;
-    if (i2c_master_transmit_receive(d, &reg, 1, &v, 1, 50) != ESP_OK) return;
-    uint8_t w[2] = { 0x10, (uint8_t)(v | 0x01) };
-    i2c_master_transmit(d, w, sizeof w, 50);
+    if (d && i2c_master_transmit_receive(d, &reg, 1, &v, 1, 50) == ESP_OK) {
+        uint8_t w[2] = { 0x10, (uint8_t)(v | 0x01) };
+        i2c_master_transmit(d, w, sizeof w, 50);
+    }
+    plat_sd_resume();                           // питание должно пропасть до возврата отсюда; если нет (например, USB), карту подключаем обратно
 }
 
 // Подробности для экрана «Батарея». Регистры AXP2101 (даташит, XPowersLib): 0x00 STATUS1 (бит 3 - батарея есть, бит 5 - VBUS есть),
@@ -233,6 +238,21 @@ static void sd_format_task(void *arg)
     if (r != ESP_OK) { if (g_sd_ok && bsp_sdcard) bsp_sdcard_unmount(); g_sd_ok = false; }   // не вышло: пусть задача смонтирует заново
     g_sd_busy = false;
     vTaskDelete(NULL);
+}
+
+// Чистое отключение карты перед выключением питания или перезагрузкой: задача наблюдения её больше не трогает.
+void plat_sd_shutdown(void)
+{
+    g_sd_busy = true;
+    if (g_sd_ok && bsp_sdcard) bsp_sdcard_unmount();
+    g_sd_ok = false;
+    vTaskDelay(pdMS_TO_TICKS(50));
+}
+
+void plat_sd_resume(void)    // выключение не состоялось: через полсекунды задача наблюдения смонтирует карту снова
+{
+    vTaskDelay(pdMS_TO_TICKS(500));
+    g_sd_busy = false;
 }
 
 bool plat_sd_format_start(void)
