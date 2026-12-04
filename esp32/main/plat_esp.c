@@ -177,14 +177,23 @@ static TaskHandle_t  g_sd_task;
 static void sd_task(void *arg)
 {
     (void)arg;
+    int fails = 0;
     for (;;) {
         if (!g_sd_ok) {
-            if (bsp_sdcard_mount() == ESP_OK) g_sd_ok = true;
+            if (bsp_sdcard_mount() == ESP_OK) { g_sd_ok = true; fails = 0; }
         } else if (!bsp_sdcard || sdmmc_get_status(bsp_sdcard) != ESP_OK) {
-            bsp_sdcard_unmount();                              // карту вынули: освобождаем ресурсы, чтобы вставка подхватилась
-            g_sd_ok = false;
+            // Один сбой CMD13 (например, пока другая задача читает/пишет по одной линии данных) - не повод
+            // размонтировать: размонтирование посреди записи портит FAT (папки с именами "?", пропавшие фото).
+            // Размонтируем только после нескольких сбоев подряд.
+            if (++fails >= 3) {
+                bsp_sdcard_unmount();                          // карту вынули: освобождаем ресурсы, чтобы вставка подхватилась
+                g_sd_ok = false;
+                fails = 0;
+            }
+        } else {
+            fails = 0;
         }
-        vTaskDelay(pdMS_TO_TICKS(SD_POLL_MS));
+        vTaskDelay(pdMS_TO_TICKS(fails ? 1000 : SD_POLL_MS));
     }
 }
 
