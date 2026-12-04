@@ -44,6 +44,7 @@ bool plat_sd_present(void);
 const char *plat_sd_root(void);
 // Форматирование microSD в FAT32 (стирает всё). Работает в фоне: plat_sd_format_start() запускает и возвращает false, если карты нет
 // или форматирование уже идёт; plat_sd_format_state(): 0 - не запускали, 1 - идёт, 2 - готово, 3 - ошибка. ПК: всегда false/0.
+void plat_sd_shutdown(void);             // размонтировать microSD перед выключением/перезагрузкой
 bool plat_sd_format_start(void);
 int  plat_sd_format_state(void);
 const char *plat_sd_mount_error(void);    // почему карта не смонтирована (пусто - ещё не пробовали или всё хорошо)
