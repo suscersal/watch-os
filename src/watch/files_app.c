@@ -30,6 +30,7 @@ static const char *const ROOTS[] = { "apps", "data", "packages" };
 #define SD_NAME "sdcard"      // виртуальная папка в корне: показывает microSD, пока она вставлена
 
 static void build_list(void);
+static void fmt_cb(lv_event_t *e);
 static lv_timer_t *g_fmt_timer;
 static lv_obj_t   *g_fmt_label;
 static void build_async(void *ud) { LV_UNUSED(ud); build_list(); }
