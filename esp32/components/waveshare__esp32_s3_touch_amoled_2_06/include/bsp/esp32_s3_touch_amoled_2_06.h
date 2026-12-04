@@ -231,6 +231,7 @@ extern sdmmc_card_t *bsp_sdcard;
  *      - ESP_FAIL if partition cannot be mounted
  *      - other error codes from SDMMC or SPI drivers, SDMMC protocol, or FATFS drivers
  */
+extern bool bsp_sdcard_force_format;   // см. bsp_sdcard_mount()
 esp_err_t bsp_sdcard_mount(void);
 
 /**

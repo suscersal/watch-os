@@ -93,6 +93,8 @@ const char *plat_sd_root(void)
 bool plat_sd_present(void) { return plat_sd_root() != NULL; }
 bool plat_sd_format_start(void) { return false; }   // на ПК карту не форматируем
 int  plat_sd_format_state(void) { return 0; }
+const char *plat_sd_format_error(void) { return ""; }
+const char *plat_sd_mount_error(void) { return ""; }
 
 #include <sys/statvfs.h>
 

@@ -176,6 +176,7 @@ static volatile bool g_sd_ok;
 static volatile bool g_sd_busy;      // идёт форматирование: задача наблюдения не трогает карту
 static volatile int  g_fmt_state;    // 0 - не запускали, 1 - идёт, 2 - готово, 3 - ошибка
 static TaskHandle_t  g_sd_task;
+static char          g_mount_err[40];   // последняя ошибка монтирования (показывается в Файлах, пока карты нет)
 
 static void sd_task(void *arg)
 {
@@ -184,12 +185,15 @@ static void sd_task(void *arg)
     for (;;) {
         if (g_sd_busy) { vTaskDelay(pdMS_TO_TICKS(500)); continue; }
         if (!g_sd_ok) {
-            if (bsp_sdcard_mount() == ESP_OK) { g_sd_ok = true; fails = 0; }
+            esp_err_t mr = bsp_sdcard_mount();
+            if (mr == ESP_OK) { g_sd_ok = true; fails = 0; g_mount_err[0] = '\0'; }
+            else snprintf(g_mount_err, sizeof g_mount_err, "%s", esp_err_to_name(mr));
         } else if (!bsp_sdcard || sdmmc_get_status(bsp_sdcard) != ESP_OK) {
             // Один сбой CMD13 (например, пока другая задача читает/пишет по одной линии данных) - не повод
             // размонтировать: размонтирование посреди записи портит FAT (папки с именами "?", пропавшие фото).
             // Размонтируем только после нескольких сбоев подряд.
             if (++fails >= 3) {
+                snprintf(g_mount_err, sizeof g_mount_err, "карта перестала отвечать");
                 bsp_sdcard_unmount();                          // карту вынули: освобождаем ресурсы, чтобы вставка подхватилась
                 g_sd_ok = false;
                 fails = 0;
@@ -209,25 +213,45 @@ bool plat_sd_present(void)
 
 const char *plat_sd_root(void) { return plat_sd_present() ? BSP_SD_MOUNT_POINT : NULL; }
 
+static char g_fmt_err[40];
+
 static void sd_format_task(void *arg)
 {
     (void)arg;
-    esp_err_t r = ESP_FAIL;
-    if (bsp_sdcard) r = esp_vfs_fat_sdcard_format(BSP_SD_MOUNT_POINT, bsp_sdcard);   // FAT32, карта остаётся смонтированной
+    esp_err_t r = ESP_OK;
+    if (!g_sd_ok || !bsp_sdcard) {
+        // Карта не смонтирована (например, файловая система повреждена): монтируем с форматированием при неудаче.
+        if (bsp_sdcard) bsp_sdcard_unmount();
+        bsp_sdcard_force_format = true;
+        r = bsp_sdcard_mount();
+        bsp_sdcard_force_format = false;
+        if (r == ESP_OK) g_sd_ok = true;
+    }
+    if (r == ESP_OK) r = esp_vfs_fat_sdcard_format(BSP_SD_MOUNT_POINT, bsp_sdcard);   // FAT32, карта остаётся смонтированной
+    snprintf(g_fmt_err, sizeof g_fmt_err, "%s", r == ESP_OK ? "" : esp_err_to_name(r));
     g_fmt_state = (r == ESP_OK) ? 2 : 3;
-    if (r != ESP_OK) { bsp_sdcard_unmount(); g_sd_ok = false; }                      // не вышло: пусть задача смонтирует заново
+    if (r != ESP_OK) { if (g_sd_ok && bsp_sdcard) bsp_sdcard_unmount(); g_sd_ok = false; }   // не вышло: пусть задача смонтирует заново
     g_sd_busy = false;
     vTaskDelete(NULL);
 }
 
 bool plat_sd_format_start(void)
 {
-    if (!plat_sd_present() || g_sd_busy) return false;
+    plat_sd_present();                      // запускает задачу наблюдения, если ещё не запущена
+    if (g_sd_busy) return false;
     g_sd_busy = true;
     g_fmt_state = 1;
-    if (xTaskCreate(sd_format_task, "sd_fmt", 6144, NULL, 3, NULL) != pdPASS) { g_sd_busy = false; g_fmt_state = 3; return false; }
+    g_fmt_err[0] = '\0';
+    if (xTaskCreate(sd_format_task, "sd_fmt", 6144, NULL, 3, NULL) != pdPASS) {
+        g_sd_busy = false; g_fmt_state = 3;
+        snprintf(g_fmt_err, sizeof g_fmt_err, "нет памяти для задачи");
+        return false;
+    }
     return true;
 }
+
+const char *plat_sd_format_error(void) { return g_fmt_err; }
+const char *plat_sd_mount_error(void) { return g_mount_err; }
 
 int plat_sd_format_state(void) { return g_fmt_state; }
 

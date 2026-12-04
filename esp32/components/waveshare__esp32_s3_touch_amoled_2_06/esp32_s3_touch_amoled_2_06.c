@@ -163,13 +163,15 @@ esp_err_t bsp_spiffs_unmount(void)
     return esp_vfs_spiffs_unregister(CONFIG_BSP_SPIFFS_PARTITION_LABEL);
 }
 
+bool bsp_sdcard_force_format;   // true: если файловая система не читается, карта форматируется при монтировании (кнопка «Форматировать карту»)
+
 esp_err_t bsp_sdcard_mount(void)
 {
     const esp_vfs_fat_sdmmc_mount_config_t mount_config = {
 #ifdef CONFIG_BSP_SD_FORMAT_ON_MOUNT_FAIL
         .format_if_mount_failed = true,
 #else
-        .format_if_mount_failed = false,
+        .format_if_mount_failed = bsp_sdcard_force_format,
 #endif
         .max_files = 5,
         .allocation_unit_size = 16 * 1024};

@@ -336,6 +336,11 @@ static void build_list(void)
         }
     }
     if (g_n == 0) label(g_body, g_cwd[0] ? "Пустая папка" : "Нет папок", 0x9CA3AF, NULL);
+    if (!g_cwd[0] && !plat_sd_root()) {                         // карты нет: показываем, почему не монтируется
+        static char msg[64];
+        snprintf(msg, sizeof msg, "microSD: %s", plat_sd_mount_error()[0] ? plat_sd_mount_error() : "ждём карту");
+        label(g_body, msg, 0x9CA3AF, WATCH_FONT_SMALL);
+    }
     if (g_truncated) label(g_body, "Показаны только первые 64 элемента", 0x9CA3AF, WATCH_FONT_SMALL);
     if (strcmp(g_cwd, SD_NAME) == 0) {                         // корень карты: форматирование (даже если список показывает мусор)
         lv_obj_t *b = row_btn(g_body, 0xB91C1C, fmt_cb, NULL);
@@ -360,7 +365,12 @@ static void fmt_poll_cb(lv_timer_t *t)
     lv_timer_delete(t);
     g_fmt_timer = NULL;
     g_fmt_label = NULL;
-    sys_toast(st == 2 ? "Карта отформатирована" : "Не удалось отформатировать");
+    if (st == 2) sys_toast("Карта отформатирована");
+    else {
+        static char msg[64];
+        snprintf(msg, sizeof msg, "Ошибка форматирования: %s", plat_sd_format_error());
+        sys_toast(msg);
+    }
     g_cwd[0] = '\0';
     if (g_body) build_list();
 }
@@ -369,7 +379,12 @@ static void fmt_done(bool ok, void *ud)
 {
     LV_UNUSED(ud);
     if (!ok) return;
-    if (!plat_sd_format_start()) { sys_toast("Карта недоступна"); return; }
+    if (!plat_sd_format_start()) {
+        static char msg[64];
+        snprintf(msg, sizeof msg, "Не запустилось: %s", plat_sd_format_error()[0] ? plat_sd_format_error() : "уже идёт");
+        sys_toast(msg);
+        return;
+    }
     if (g_body) {
         lv_obj_clean(g_body);
         g_fmt_label = label(g_body, "Форматирование microSD... Не выключайте часы", 0xFACC15, NULL);
