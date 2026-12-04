@@ -84,6 +84,8 @@ CONFIG_LV_IMAGE_HEADER_CACHE_DEF_CNT=64
 
 # Экономия энергии: динамическая частота процессора (см. main/pm_esp.c, Kconfig WATCH_POWER_SAVE)
 CONFIG_PM_ENABLE=y
+# ТЕСТ: без лёгкого сна при погашенном экране (подозрение на порчу FAT по таймеру выключения экрана). Вернуть: убрать строку.
+# CONFIG_WATCH_SCREEN_OFF_SLEEP is not set
 
 # Обновление по воздуху: откат на прежнюю прошивку, если новая не подтвердила себя (main/ota_esp.c)
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
@@ -93,6 +95,8 @@ CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 CONFIG_FATFS_LFN_HEAP=y
 CONFIG_FATFS_MAX_LFN=255
 CONFIG_FATFS_API_ENCODING_UTF_8=y
+# Сбрасывать данные на карту сразу после каждой записи (иначе при сбое питания/перезагрузке теряются последние файлы и портится FAT)
+CONFIG_FATFS_IMMEDIATE_FSYNC=y
 CONFIG_FREERTOS_USE_TICKLESS_IDLE=y
 
 # Wi-Fi по требованию гасит и поднимает радио в esp_timer-задаче (esp_wifi_init/stop/deinit): стека по умолчанию (3584) мало.
