@@ -30,6 +30,8 @@ static const char *const ROOTS[] = { "apps", "data", "packages" };
 #define SD_NAME "sdcard"      // виртуальная папка в корне: показывает microSD, пока она вставлена
 
 static void build_list(void);
+static lv_timer_t *g_fmt_timer;
+static lv_obj_t   *g_fmt_label;
 static void build_async(void *ud) { LV_UNUSED(ud); build_list(); }
 
 // ---------- пути ----------
@@ -334,6 +336,13 @@ static void build_list(void)
     }
     if (g_n == 0) label(g_body, g_cwd[0] ? "Пустая папка" : "Нет папок", 0x9CA3AF, NULL);
     if (g_truncated) label(g_body, "Показаны только первые 64 элемента", 0x9CA3AF, WATCH_FONT_SMALL);
+    if (strcmp(g_cwd, SD_NAME) == 0) {                         // корень карты: форматирование (даже если список показывает мусор)
+        lv_obj_t *b = row_btn(g_body, 0xB91C1C, fmt_cb, NULL);
+        lv_obj_t *l = lv_label_create(b);
+        lv_label_set_text(l, LV_SYMBOL_TRASH " Форматировать карту");
+        lv_obj_set_style_text_color(l, lv_color_white(), 0);
+        lv_obj_center(l);
+    }
     if (g_cwd[0] && g_n == 0 && strchr(g_cwd, '/')) {          // пустую вложенную папку можно удалить; корневые apps/data/packages - нет
         lv_obj_t *b = row_btn(g_body, 0xB91C1C, rmdir_cb, NULL);
         lv_obj_t *l = lv_label_create(b);
@@ -343,7 +352,43 @@ static void build_list(void)
     }
 }
 
-static void gone_cb(lv_event_t *e) { LV_UNUSED(e); g_scr = g_body = g_right = NULL; }
+static void fmt_poll_cb(lv_timer_t *t)
+{
+    int st = plat_sd_format_state();
+    if (st == 1) return;
+    lv_timer_delete(t);
+    g_fmt_timer = NULL;
+    g_fmt_label = NULL;
+    sys_toast(st == 2 ? "Карта отформатирована" : "Не удалось отформатировать");
+    g_cwd[0] = '\0';
+    if (g_body) build_list();
+}
+
+static void fmt_done(bool ok, void *ud)
+{
+    LV_UNUSED(ud);
+    if (!ok) return;
+    if (!plat_sd_format_start()) { sys_toast("Карта недоступна"); return; }
+    if (g_body) {
+        lv_obj_clean(g_body);
+        g_fmt_label = label(g_body, "Форматирование microSD... Не выключайте часы", 0xFACC15, NULL);
+    }
+    g_fmt_timer = lv_timer_create(fmt_poll_cb, 500, NULL);
+}
+
+static void fmt_cb(lv_event_t *e)
+{
+    LV_UNUSED(e);
+    sys_confirm("Форматировать microSD?", "Все файлы на карте будут стёрты. Остановите музыку.", fmt_done, NULL);
+}
+
+static void gone_cb(lv_event_t *e)
+{
+    LV_UNUSED(e);
+    if (g_fmt_timer) { lv_timer_delete(g_fmt_timer); g_fmt_timer = NULL; }
+    g_fmt_label = NULL;
+    g_scr = g_body = g_right = NULL;
+}
 
 static void exit_cb(lv_event_t *e)
 {

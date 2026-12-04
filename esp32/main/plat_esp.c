@@ -168,10 +168,13 @@ bool plat_battery_info(plat_batt_info_t *o)
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "sdmmc_cmd.h"
+#include "esp_vfs_fat.h"
 
 #define SD_POLL_MS 4000
 
 static volatile bool g_sd_ok;
+static volatile bool g_sd_busy;      // идёт форматирование: задача наблюдения не трогает карту
+static volatile int  g_fmt_state;    // 0 - не запускали, 1 - идёт, 2 - готово, 3 - ошибка
 static TaskHandle_t  g_sd_task;
 
 static void sd_task(void *arg)
@@ -179,6 +182,7 @@ static void sd_task(void *arg)
     (void)arg;
     int fails = 0;
     for (;;) {
+        if (g_sd_busy) { vTaskDelay(pdMS_TO_TICKS(500)); continue; }
         if (!g_sd_ok) {
             if (bsp_sdcard_mount() == ESP_OK) { g_sd_ok = true; fails = 0; }
         } else if (!bsp_sdcard || sdmmc_get_status(bsp_sdcard) != ESP_OK) {
@@ -204,6 +208,28 @@ bool plat_sd_present(void)
 }
 
 const char *plat_sd_root(void) { return plat_sd_present() ? BSP_SD_MOUNT_POINT : NULL; }
+
+static void sd_format_task(void *arg)
+{
+    (void)arg;
+    esp_err_t r = ESP_FAIL;
+    if (bsp_sdcard) r = esp_vfs_fat_sdcard_format(BSP_SD_MOUNT_POINT, bsp_sdcard);   // FAT32, карта остаётся смонтированной
+    g_fmt_state = (r == ESP_OK) ? 2 : 3;
+    if (r != ESP_OK) { bsp_sdcard_unmount(); g_sd_ok = false; }                      // не вышло: пусть задача смонтирует заново
+    g_sd_busy = false;
+    vTaskDelete(NULL);
+}
+
+bool plat_sd_format_start(void)
+{
+    if (!plat_sd_present() || g_sd_busy) return false;
+    g_sd_busy = true;
+    g_fmt_state = 1;
+    if (xTaskCreate(sd_format_task, "sd_fmt", 6144, NULL, 3, NULL) != pdPASS) { g_sd_busy = false; g_fmt_state = 3; return false; }
+    return true;
+}
+
+int plat_sd_format_state(void) { return g_fmt_state; }
 
 // ---------- сведения о системе («О часах») ----------
 #include "esp_heap_caps.h"

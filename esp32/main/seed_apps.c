@@ -6,6 +6,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <unistd.h>
 
 static bool same_file(const char *path, const unsigned char *d, unsigned n)
 {
@@ -34,10 +35,29 @@ static bool write_file(const char *path, const unsigned char *d, unsigned n)
     return ok;
 }
 
+// Убранные из прошивки встроенные приложения: их копии, уже лежащие на LittleFS, удаляются при старте.
+static const char *const RETIRED[] = { "search",     // «Поиск» (искать можно в Браузере)
+                                        "sdimage" };  // «Образ SD» (plat_sd_image остался в ядре)
+
+static void remove_retired(const char *apps_root)
+{
+    char path[128];
+    for (size_t i = 0; i < sizeof RETIRED / sizeof RETIRED[0]; i++) {
+        static const char *const files[] = { "app.json", "manifest.json" };
+        for (size_t k = 0; k < sizeof files / sizeof files[0]; k++) {
+            int len = snprintf(path, sizeof path, "%s/%s/%s", apps_root, RETIRED[i], files[k]);
+            if (len > 0 && len < (int)sizeof path) unlink(path);
+        }
+        int len = snprintf(path, sizeof path, "%s/%s", apps_root, RETIRED[i]);
+        if (len > 0 && len < (int)sizeof path) rmdir(path);       // непустую (файлы пользователя) не трогаем
+    }
+}
+
 int seed_apps(const char *apps_root)
 {
     int written = 0;
     char path[128];
+    remove_retired(apps_root);
     for (const seed_file_t *s = seed_files; s->path; s++) {
         int len = snprintf(path, sizeof path, "%s/%s", apps_root, s->path);
         if (len <= 0 || len >= (int)sizeof path) continue;

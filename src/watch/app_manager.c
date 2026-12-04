@@ -140,6 +140,7 @@ static int cmp_apps(const void *x, const void *y)
 // в сетку не попадают; вернуть: собрать с -DWATCH_DIAG_APPS, они появятся в папке «Система».
 #define GRP_TOOLS  "grp_tools"
 #define GRP_SYSTEM "grp_system"
+#define GRP_MEDIA  "grp_media"
 
 static void reg_app(const char *id, const char *name, const char *icon, uint32_t color, const char *group,
                     void (*open)(lv_obj_t *launcher))
@@ -165,13 +166,14 @@ static void register_system_apps(void)
 {
     reg_app("sys_messages", "Сообщения",    "mail",    0x22C55E, NULL, messages_open);
     reg_app("sys_browser",  "Браузер",     "wifi",    0x4285F4, NULL, browser_open);   // поиск и страницы текстом через телефон (browser_app.c)
-    reg_app("sys_gallery",  "Галерея",     "image",   0xF97316, NULL, gallery_open);
     reg_app("sys_notes",    "Заметки",     "edit",    0xFACC15, NULL, notes_open);
-    reg_app("sys_music",    "Музыка",      "audio",   0xFF4D6D, NULL, music_open);
     reg_app("sys_clock",    "Часы",        "timer",   0xFF9F0A, NULL, clock_open);   // будильник, секундомер и таймер - вкладками
-    reg_app("sys_2048",     "2048",        "play",    0xB8860B, NULL, game2048_open);   // игра без таймеров и анимаций (см. game2048_app.c)
 
-    reg_app("sys_blob",     "Блоб",        "video",   0x8B5E3C, NULL, blob_open);   // крутящаяся модель + музыка (см. blob_app.c)
+    reg_folder(GRP_MEDIA, "Медиа", 0xF97316);
+    reg_app("sys_gallery",  "Галерея",     "image",   0xF97316, GRP_MEDIA, gallery_open);
+    reg_app("sys_music",    "Музыка",      "audio",   0xFF4D6D, GRP_MEDIA, music_open);
+    reg_app("sys_blob",     "Блоб",        "video",   0x8B5E3C, GRP_MEDIA, blob_open);   // крутящаяся модель + музыка (см. blob_app.c)
+    reg_app("sys_2048",     "2048",        "play",    0xB8860B, GRP_MEDIA, game2048_open);   // игра без таймеров и анимаций (см. game2048_app.c)
 
     reg_folder(GRP_TOOLS, "Инструменты", 0xFF9F0A);
     reg_app("sys_calc",     "Калькулятор", "calc",    0xFF9F0A, GRP_TOOLS, calc_open);
