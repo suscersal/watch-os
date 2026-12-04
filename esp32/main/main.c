@@ -11,6 +11,7 @@
 #include "bsp/esp-bsp.h"
 #include "bsp/display.h"
 #include "wifi.h"
+#include "seed_apps.h"
 #include "audio_esp.h"
 #include "buttons_esp.h"
 #include "perf_esp.h"
@@ -104,6 +105,7 @@ void app_main(void)
     memlog_esp_start();                 // отказы выделения памяти попадают в журнал (см. watch/memlog.c)
     init_nvs();
     bool fs_ok = mount_storage();
+    if (fs_ok) seed_apps("/flash/apps");      // новые встроенные приложения после обновления по воздуху (storage они не меняют)
     if (fs_ok) settings_init("/flash/data");   // сохранённая сеть нужна Wi-Fi уже при запуске (лаунчер прочитает файл ещё раз)
 #if !CONFIG_WATCH_DISPLAY_FIRST
     wifi_start();                       // подключение идёт в фоне, экран ждать не должен

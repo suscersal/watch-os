@@ -4,8 +4,18 @@ set(WATCH_ROOT ${CMAKE_CURRENT_LIST_DIR}/../..)
 file(GLOB WATCH_CORE ${WATCH_ROOT}/src/watch/*.c ${WATCH_ROOT}/src/watch/fonts/*.c)
 list(FILTER WATCH_CORE EXCLUDE REGEX "plat_posix\\.c$|net_curl\\.c$|wifi_ctl_posix\\.c$")
 
+# Встроенные копии apps/*/*.json (seed_apps.c); при раннем разборе компонентов (скрипт-режим) не нужны
+set(SEED_OUT_DIR ${CMAKE_CURRENT_BINARY_DIR})
+if(NOT CMAKE_BUILD_EARLY_EXPANSION)
+    include(${CMAKE_CURRENT_LIST_DIR}/seed_apps.cmake)
+    foreach(f ${SEED_JSON})
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${f})   # изменился app.json - пересоздать seed_data.c
+    endforeach()
+endif()
+
 idf_component_register(
     SRCS
+        seed_apps.c ${CMAKE_CURRENT_BINARY_DIR}/seed_data.c
         main.c wifi.c net_esp.c plat_esp.c audio_esp.c buttons_esp.c perf_esp.c imu_esp.c haptic_esp.c pm_esp.c ota_esp.c memlog_esp.c memguard_esp.c ntp_esp.c time_http.c taskinfo_esp.c ble_wake.c
         ${WATCH_ROOT}/src/launcher.c
         ${WATCH_CORE}
