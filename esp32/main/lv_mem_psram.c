@@ -3,10 +3,10 @@
 // во внутреннюю RAM. Любой виджет, стиль и подпись - как раз такие блоки, поэтому «Диспетчер» и «Проводник» с
 // десятками файлов съедали всю внутреннюю RAM, а при отказе выделения часы перезагружались.
 // Включается через CONFIG_LV_USE_CUSTOM_MALLOC (sdkconfig.defaults). Если PSRAM не хватило - запасной путь во внутреннюю RAM.
+// Без проверки LV_USE_STDLIB_MALLOC: в сборке этого компонента условие оказывалось ложным, файл выходил пустым, и линковка
+// падала на lv_malloc_core/lv_mem_init (undefined reference). Функции нужны всегда, пока выбран CUSTOM.
 #include "lvgl.h"
 #include "esp_heap_caps.h"
-
-#if LV_USE_STDLIB_MALLOC == LV_STDLIB_CUSTOM
 
 #define LV_CAPS_PSRAM (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
 
@@ -39,5 +39,3 @@ void lv_free_core(void *p) { heap_caps_free(p); }
 void lv_mem_monitor_core(lv_mem_monitor_t *mon_p) { LV_UNUSED(mon_p); }
 
 lv_result_t lv_mem_test_core(void) { return LV_RESULT_OK; }
-
-#endif
