@@ -38,3 +38,8 @@ file(COPY ${WATCH_ROOT}/apps DESTINATION ${FS_STAGE})
 file(COPY ${WATCH_ROOT}/packages DESTINATION ${FS_STAGE})
 file(COPY ${WATCH_ROOT}/assets/blob DESTINATION ${FS_STAGE}/assets)   # кадры и музыка приложения «Блоб»
 littlefs_create_partition_image(storage ${FS_STAGE} FLASH_IN_PROJECT)
+
+# lv_mem_psram.c нужен только библиотеке lvgl, а в строке линковки libmain.a стоит раньше, чем lvgl запрашивает lv_malloc_core
+# (lv_init.o подтягивается позже, через lvgl_port), поэтому объект не берётся и линковка падает с undefined reference.
+# -u заранее объявляет символ неопределённым: линковщик забирает из libmain.a весь lv_mem_psram.o.
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,-u,lv_malloc_core")
