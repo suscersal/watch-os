@@ -11,6 +11,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/semphr.h"
+#include "freertos/idf_additions.h"
 #include "esp_heap_caps.h"
 #include "esp_codec_dev.h"
 #include "bsp/esp32_s3_touch_amoled_2_06.h"
@@ -343,8 +344,11 @@ esp_err_t audio_esp_init(void)
     s_res  = big_alloc(MAX_OUT * sizeof(int16_t));
     s_st   = big_alloc(MAX_OUT * 2 * sizeof(int16_t));
     s_play_go = xSemaphoreCreateBinary();
-    if (!s_raw || !s_mono || !s_res || !s_st || !s_play_go ||
-        xTaskCreate(play_worker, "play", 4096, NULL, 5, NULL) != pdPASS) {
+    // Стек задачи воспроизведения в PSRAM (~4 КБ внутренней RAM). Она только читает карту и пишет в кодек, флеш не трогает.
+    bool play_ok = s_raw && s_mono && s_res && s_st && s_play_go &&
+                   (xTaskCreateWithCaps(play_worker, "play", 4096, NULL, 5, NULL, MALLOC_CAP_SPIRAM) == pdPASS ||
+                    xTaskCreate(play_worker, "play", 4096, NULL, 5, NULL) == pdPASS);
+    if (!play_ok) {
         ESP_LOGE(TAG, "не удалось создать задачу/буферы воспроизведения (внутр. своб. %u, макс. блок %u)",
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
                  (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));

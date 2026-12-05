@@ -8,6 +8,8 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/idf_additions.h"
+#include "esp_heap_caps.h"
 #include "bsp/esp-bsp.h"
 #include "bsp/esp32_s3_touch_amoled_2_06.h"
 #include "plat_esp_i2c.h"
@@ -45,17 +47,22 @@ static void pmu_init(void)
 }
 
 // Что делает кнопка, решает общий код (watch/buttons.c): так же ведёт себя и симулятор.
+// Стек этой задачи лежит в PSRAM, а там нельзя запускать то, что пишет во флеш (кэш при этом отключён), и выход из приложения
+// может сохранять файлы в LittleFS. Поэтому задача только ставит действие в очередь, а выполняет его поток LVGL (стек во внутренней RAM).
+static void boot_async(void *arg) { (void)arg; buttons_boot_short(); }
+static void pwr_async(void *arg)  { (void)arg; buttons_pwr_short(); }
+
 static void on_boot_short(void)
 {
     if (!bsp_display_lock(0)) return;
-    buttons_boot_short();
+    lv_async_call(boot_async, NULL);
     bsp_display_unlock();
 }
 
 static void on_pwr_short(void)
 {
     if (!bsp_display_lock(0)) return;
-    buttons_pwr_short();
+    lv_async_call(pwr_async, NULL);
     bsp_display_unlock();
 }
 
@@ -87,5 +94,7 @@ static void buttons_task(void *arg)
 void buttons_esp_start(void)
 {
     plat_esp_pmu();                                     // создать дескриптор AXP2101 сразу, пока нет гонки с индикатором батареи
-    xTaskCreate(buttons_task, "buttons", 3072, NULL, 4, NULL);
+    // Стек в PSRAM (экономит ~3 КБ внутренней RAM); если не вышло - как раньше, во внутренней.
+    if (xTaskCreateWithCaps(buttons_task, "buttons", 3072, NULL, 4, NULL, MALLOC_CAP_SPIRAM) != pdPASS)
+        xTaskCreate(buttons_task, "buttons", 3072, NULL, 4, NULL);
 }

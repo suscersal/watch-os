@@ -12,6 +12,8 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/idf_additions.h"
+#include "esp_heap_caps.h"
 #include "bsp/esp-bsp.h"
 #include "plat_esp_i2c.h"
 #include "freertos/semphr.h"
@@ -125,10 +127,13 @@ static bool read_g(float *x, float *y, float *z)
     return true;
 }
 
+// Стек задачи в PSRAM: пробуждение выполняет поток LVGL (во внутренней RAM), а не эта задача.
+static void wake_async(void *arg) { (void)arg; power_raise_wake(); }
+
 static void wake_locked(void)
 {
     if (!bsp_display_lock(0)) return;
-    power_raise_wake();
+    lv_async_call(wake_async, NULL);
     bsp_display_unlock();
 }
 
@@ -191,5 +196,7 @@ void imu_esp_start(void)
 {
     s_mx = xSemaphoreCreateMutex();
     imu_set_hw(&HW);
-    xTaskCreate(imu_task, "imu", 3072, NULL, 3, NULL);
+    // Стек в PSRAM (экономит ~3 КБ внутренней RAM); если не вышло - как раньше, во внутренней.
+    if (xTaskCreateWithCaps(imu_task, "imu", 3072, NULL, 3, NULL, MALLOC_CAP_SPIRAM) != pdPASS)
+        xTaskCreate(imu_task, "imu", 3072, NULL, 3, NULL);
 }

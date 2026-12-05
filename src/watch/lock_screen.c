@@ -1,4 +1,5 @@
 #include "lock_screen.h"
+#include "disguise.h"
 #include "auth.h"
 #include "clock.h"
 #include "pinpad.h"
@@ -79,7 +80,7 @@ static void pin_cb(const char *pin, void *ud)
 
 void lock_screen_lock(void)
 {
-    if (ov || !auth_has_pin()) return;
+    if (ov || !auth_has_pin() || disguise_active()) return;   // в режиме «обычные часы» окно PIN не показываем
     sys_keyboard_hide();
     sys_confirm_close();
 
@@ -104,6 +105,13 @@ void lock_screen_lock(void)
 }
 
 bool lock_screen_is_locked(void) { return ov != NULL; }
+
+void lock_screen_set_masked(bool on)
+{
+    if (!ov) return;
+    if (on) lv_obj_add_flag(ov, LV_OBJ_FLAG_HIDDEN);
+    else    lv_obj_remove_flag(ov, LV_OBJ_FLAG_HIDDEN);
+}
 
 static void idle_cb(lv_timer_t *t)
 {

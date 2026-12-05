@@ -65,7 +65,9 @@ CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
 CONFIG_MBEDTLS_DYNAMIC_FREE_CONFIG_DATA=y
 
 # LVGL (Kconfig вместо lv_conf.h)
-CONFIG_LV_USE_CLIB_MALLOC=y
+# Память LVGL (объекты, стили, подписи) - в PSRAM: main/lv_mem_psram.c. Через malloc блоки до 256 байт шли во внутреннюю RAM,
+# и «Диспетчер»/«Проводник» с десятками виджетов её исчерпывали (перезагрузка при прокрутке).
+CONFIG_LV_USE_CUSTOM_MALLOC=y
 CONFIG_LV_USE_CLIB_STRING=y
 CONFIG_LV_USE_CLIB_SPRINTF=y
 CONFIG_LV_OS_FREERTOS=y

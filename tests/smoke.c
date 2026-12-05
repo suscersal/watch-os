@@ -8,6 +8,7 @@
 #include "watch/sys_ui.h"
 #include "watch/storage.h"
 #include "watch/buttons.h"
+#include "watch/disguise.h"
 #include "watch/messages.h"
 #include "watch/power.h"
 #include "watch/watchface.h"
@@ -437,6 +438,30 @@ int main(void)
     buttons_boot_short(); pump(30);
     CHECK(watchface_visible(), "BOOT on the app grid shows the watch face");
     watchface_hide(false);
+
+    // режим «обычные часы»: пять нажатий PWR подряд включают, ещё пять выключают; BOOT внутри ничего не делает
+    pump(100);                                                // серия нажатий начинается с нуля
+    uint32_t sys_kids = lv_obj_get_child_count(lv_layer_sys());
+    for (int i = 0; i < 4; i++) { buttons_pwr_short(); pump(10); }
+    CHECK(!disguise_active(), "4 PWR presses do not enable disguise mode");
+    for (int i = 0; i < 1; i++) { buttons_pwr_short(); pump(10); }
+    CHECK(disguise_active(), "5 PWR presses enable disguise mode");
+    CHECK(!power_screen_off(), "disguise mode leaves the screen on");
+    CHECK(lv_obj_get_child_count(lv_layer_sys()) == sys_kids + 1, "disguise mode adds one cover on the system layer");
+    buttons_boot_short(); pump(30);
+    CHECK(disguise_active() && !power_screen_off(), "BOOT does nothing in disguise mode");
+    pump(100);
+    for (int i = 0; i < 5; i++) { buttons_pwr_short(); pump(10); }
+    CHECK(!disguise_active(), "5 more PWR presses disable disguise mode");
+    CHECK(!power_screen_off(), "leaving disguise mode leaves the screen on");
+    CHECK(lv_obj_get_child_count(lv_layer_sys()) == sys_kids, "disguise cover is removed");
+    pump(100);
+    buttons_pwr_short(); pump(10); buttons_pwr_short(); pump(100);   // две отдельные пары не складываются в серию
+    buttons_pwr_short(); pump(10); buttons_pwr_short(); pump(100);
+    buttons_pwr_short(); pump(100);
+    CHECK(!disguise_active(), "slow presses do not count as a series");
+    if (power_screen_off()) power_wake();
+    pump(30);
 
     tools_flow(launcher);
     anim_flow(launcher);
